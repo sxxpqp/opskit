@@ -44,6 +44,7 @@ type fileConfig struct {
 		Kubeconfig  string         `yaml:"kubeconfig"`
 		Binary      string         `yaml:"binary"`
 		ConsolePort int            `yaml:"console_port"`
+		HostIP      string         `yaml:"host_ip"`
 		HTTPPort    int            `yaml:"http_port"`
 		HTTPSPort   int            `yaml:"https_port"`
 	} `yaml:"kind"`

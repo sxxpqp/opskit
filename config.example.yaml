@@ -192,6 +192,7 @@ kind:
     storageClass: ""
     installerSource: registry.cn-beijing.aliyuncs.com/kubesphereio/ks-installer:v3.4.1
   name: kubesphere-341  # kind create/delete 等命令共用，--name 可覆盖
+  host_ip: ""  # kind create --host-ip；留空使用 kind 默认回环监听
   workers: 2
   # 留空使用默认 ~/.kube/kind-<name>.config；相对路径以本配置文件为基准。
   kubeconfig: ""  # KS 未指定路径时使用 KUBECONFIG 或 ~/.kube/config；--kind 可推导专用路径

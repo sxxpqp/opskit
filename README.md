@@ -57,7 +57,7 @@ opskit 将工具安装、Kubernetes 部署、镜像源设置、健康检查和�
 | 组件版本配套 | 按 Kubernetes 次版本选择固定运行时组合，支持显式覆盖与兼容校验 |
 | 工具安装 | Go SDK、kubectl、kind，指定版本、下载校验与命令入口配置 |
 | 容器运行时 | Docker 脚本／二进制、containerd + runc + CNI plugins、cri-dockerd |
-| kind 与 KubeSphere | kind 依赖安装指引、创建／状态／日志／删除／context 切换；KubeSphere v3.4.1 安装 |
+| kind 与 KubeSphere | kind 创建／状态／日志／删除／context 切换；创建时可安装缺失工具、设置宿主机 API 地址并配置节点 containerd 镜像源；KubeSphere v3.4.1 安装 |
 | 镜像源 | Docker、containerd、Go、npm、pip、Maven，备份后写入，支持预览 |
 | 检查与备份 | etcd 成员与健康检查、快照；S3 检查、上传、列举、下载与内容回读校验；本地备份校验与保留策略清理预览 |
 | MySQL 逻辑备份 | 本地客户端或 Docker 镜像执行，指定单库或多库、表引擎预检、流式 SQL／gzip、SHA-256 清单及可选 S3 上传 |
@@ -98,6 +98,7 @@ chmod +x opskit
 opskit --help
 opskit update --check
 opskit doctor --profile kind
+opskit kind create --setup --host-ip 192.168.1.20
 opskit middleware deploy --engine redis --dry-run
 opskit kubeblocks deploy --engine redis --dry-run
 opskit k8s create --help
@@ -280,7 +281,7 @@ opskit kubesphere install --version v3.4.1 --kind kubesphere-341
 
 kind、kubectl 校验成功后将实体文件移入 PATH 命令目录（Linux root 通常为 `/usr/local/bin`），设置 `0755` 权限，不创建软链接。`--bin-dir` 为校验暂存目录，`--link-dir` 指定最终目录；重新安装可替换 opskit 管理的旧软链接。Go 保留完整 SDK 并将其 `bin` 加入 PATH，go/gofmt 设置 `0755`；root 默认安装到 `/usr/local/lib/opskit/go/go<版本>`，Go 的 `--link-dir` 已移除，使用 `--install-dir` 指定完整 SDK 位置。
 
-安装 kind 时会检查 PATH 中的 kubectl 和 Docker，缺少时给出安装指引，kind 自身仍可先安装。kubectl 提示使用配置的 `kind.kubernetes.version`（有配置时）；例如 `opskit kubectl install --version v1.24.7`。Linux 的 Docker 可通过 `sudo opskit docker install` 安装（用 `--help` 查看版本等参数），Windows/macOS 可使用 Docker Desktop 的 Linux 容器。创建集群时缺少 kubectl、Docker 或 kind 会返回带安装指令的依赖错误；自定义 kind 路径不可用时会显示该路径，并提示通过 `--kind-bin` 修正。Docker 不可用时提示启动并用 `docker info` 检查，保留原始错误便于排查。`kind create --dry-run` 不要求已安装这些工具。
+安装 kind 时会检查 PATH 中的 kubectl 和 Docker，缺少时给出安装指引，kind 自身仍可先安装。kubectl 提示使用配置的 `kind.kubernetes.version`（有配置时）；例如 `opskit kubectl install --version v1.24.7`。Linux 的 Docker 可通过 `sudo opskit docker install` 安装（用 `--help` 查看版本等参数），Windows/macOS 可使用 Docker Desktop 的 Linux 容器。常规创建流程缺少 kubectl、Docker 或 kind 时会返回依赖安装指引；自定义 kind 路径不可用时会显示该路径，并提示通过 `--kind-bin` 修正。Docker 不可用时提示启动并用 `docker info` 检查，保留原始错误便于排查。`kind create --dry-run` 不要求已安装这些工具。
 
 ## 高可用中间件（v0.1.15）
 

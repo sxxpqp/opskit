@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"github.com/sxxpqp/opskit"
 	"gopkg.in/yaml.v3"
 )
 
@@ -109,6 +111,7 @@ var clusterNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*$`)
 type clusterOptions struct {
 	name, kubeconfig, binary, nodeVersion string
 	workers, port, httpPort, httpsPort    int
+	hostIP                                string
 }
 
 func clusterFlags(f *pflag.FlagSet) *clusterOptions {
@@ -192,24 +195,45 @@ func renderKind(o clusterOptions) ([]byte, error) {
 		map[string]any{"containerPort": 443, "hostPort": o.httpsPort, "listenAddress": "0.0.0.0", "protocol": "TCP"},
 		map[string]any{"containerPort": 30880, "hostPort": o.port, "listenAddress": "0.0.0.0", "protocol": "TCP"},
 	}
-	nodes := []any{map[string]any{"role": "control-plane", "image": "kindest/node:" + o.nodeVersion, "labels": map[string]string{"ingress-ready": "true"}, "extraPortMappings": ports}}
+	control := map[string]any{"role": "control-plane", "image": "kindest/node:" + o.nodeVersion, "labels": map[string]string{"ingress-ready": "true"}, "extraPortMappings": ports}
+	nodes := []any{control}
 
 	for i := 0; i < o.workers; i++ {
 		nodes = append(nodes, map[string]any{"role": "worker", "image": "kindest/node:" + o.nodeVersion})
 	}
-	return yaml.Marshal(map[string]any{"kind": "Cluster", "apiVersion": "kind.x-k8s.io/v1alpha4", "nodes": nodes})
+	config := map[string]any{"kind": "Cluster", "apiVersion": "kind.x-k8s.io/v1alpha4", "nodes": nodes}
+	if o.hostIP != "" {
+		ip, err := netip.ParseAddr(o.hostIP)
+		if err != nil || !ip.Is4() || (!ip.IsGlobalUnicast() && !ip.IsLoopback()) {
+			return nil, errors.New("--host-ip / kind.host_ip 必须是宿主机 IPv4 单播地址")
+		}
+		config["networking"] = map[string]string{"apiServerAddress": o.hostIP}
+		sans := []string{"127.0.0.1"}
+		if o.hostIP != sans[0] {
+			sans = append(sans, o.hostIP)
+		}
+		patch, err := yaml.Marshal(map[string]any{"kind": "ClusterConfiguration", "apiServer": map[string]any{"certSANs": sans}})
+		if err != nil {
+			return nil, err
+		}
+		control["kubeadmConfigPatches"] = []string{string(patch)}
+	}
+	return yaml.Marshal(config)
 }
 func newKindCommand(parent context.Context, action string, out, diag io.Writer) (*cobra.Command, error) {
 	cmd := &cobra.Command{Use: action}
 	f := cmd.Flags()
 	path := f.String("config", defaultConfigPath, "统一配置文件")
 	o := clusterFlags(f)
-	var dryRun bool
+	var dryRun, setup bool
 	if action == "delete" {
 		f.BoolVar(&dryRun, "dry-run", false, "仅预览删除，不执行")
 	}
 	if action == "create" {
-		f.BoolVar(&dryRun, "dry-run", false, "仅预览集群配置，不创建集群")
+		cmd.Example = "  opskit kind create --setup --host-ip 192.168.1.20"
+		f.BoolVar(&dryRun, "dry-run", false, "仅预览集群配置，不安装工具或创建集群")
+		f.BoolVar(&setup, "setup", false, "安装缺失的 kind 和 kubectl，并配置节点 containerd 镜像源")
+		f.StringVar(&o.hostIP, "host-ip", "", "API Server 监听的宿主机 IPv4，并加入证书 SAN")
 	}
 	logDir := f.String("directory", "", "导出诊断日志的目录")
 	timeout := f.Duration("timeout", 10*time.Minute, "任务超时")
@@ -228,6 +252,7 @@ func newKindCommand(parent context.Context, action string, out, diag io.Writer) 
 		defer cancel()
 		switch action {
 		case "create":
+			setConfigFlag(f, "host-ip", c.Kind.HostIP)
 			config, err := renderKind(*o)
 			if err != nil {
 				return 1, err
@@ -239,10 +264,37 @@ func newKindCommand(parent context.Context, action string, out, diag io.Writer) 
 				if _, err = out.Write(config); err != nil {
 					return 1, err
 				}
+				if setup {
+					fmt.Fprintln(out, "实际执行时将安装缺失的 kind 和 kubectl，并配置节点 containerd 镜像源。")
+				}
 				fmt.Fprintln(out, "仅预览：未创建集群；去掉 --dry-run 执行创建。")
 				return 0, nil
 			}
-			if _, err = exec.LookPath("kubectl"); err != nil {
+			kubectl := "kubectl"
+			if setup {
+				if _, err = commandOutput(ctx, nil, "docker", "info"); err != nil {
+					return 3, fmt.Errorf("Docker 不可用；请启动 Docker 并确认当前用户可运行 docker info：%w", err)
+				}
+				var defaults fileConfig
+				if err = yaml.Unmarshal(opskit.ConfigTemplate, &defaults); err != nil {
+					return 1, err
+				}
+				if c.Mirrors.Containerd == nil {
+					c.Mirrors.Containerd = defaults.Mirrors.Containerd
+				}
+				if _, err = renderHosts(c.Mirrors.Containerd); err != nil {
+					return 2, err
+				}
+				version := c.Kind.Version
+				if version == "" {
+					version = defaults.Kind.Version
+				}
+				kubectl, err = setupKindTools(ctx, f, *path, o, version, out, diag)
+				if err != nil {
+					return 3, err
+				}
+			}
+			if _, err = exec.LookPath(kubectl); err != nil {
 				return 3, fmt.Errorf("未找到 kubectl；请先执行 %s：%w", kindKubectlInstallHint(o.nodeVersion), err)
 			}
 			if _, err = exec.LookPath("docker"); err != nil {
@@ -251,8 +303,10 @@ func newKindCommand(parent context.Context, action string, out, diag io.Writer) 
 			if _, err = exec.LookPath(o.binary); err != nil {
 				return 3, fmt.Errorf("kind 命令 %s 不可用；请执行 opskit kind install 或用 --kind-bin 指定可执行文件：%w", o.binary, err)
 			}
-			if _, err = commandOutput(ctx, nil, "docker", "info"); err != nil {
-				return 3, fmt.Errorf("Docker 不可用；请启动 Docker 并确认当前用户可运行 docker info：%w", err)
+			if !setup {
+				if _, err = commandOutput(ctx, nil, "docker", "info"); err != nil {
+					return 3, fmt.Errorf("Docker 不可用；请启动 Docker 并确认当前用户可运行 docker info：%w", err)
+				}
 			}
 			if c.Versions.Kind != "" {
 				if err = verifyKind(ctx, o.binary, c.Versions.Kind); err != nil {
@@ -274,7 +328,12 @@ func newKindCommand(parent context.Context, action string, out, diag io.Writer) 
 			if err = commandRun(ctx, config, out, diag, o.binary, "create", "cluster", "--name", o.name, "--config", "-", "--kubeconfig", o.kubeconfig, "--retain", "--wait", "180s"); err != nil {
 				return 1, err
 			}
-			return 0, commandRun(ctx, nil, out, diag, "kubectl", o.kubeArgs("wait", "--for=condition=Ready", "nodes", "--all", "--timeout=180s")...)
+			if setup {
+				if err = mirrorKindNodes(ctx, o.name, o.binary, c.Mirrors.Containerd, true, out, diag); err != nil {
+					return 1, fmt.Errorf("集群已创建，配置镜像源失败，可用 opskit mirror containerd --kind %s 重试：%w", o.name, err)
+				}
+			}
+			return 0, commandRun(ctx, nil, out, diag, kubectl, o.kubeArgs("wait", "--for=condition=Ready", "nodes", "--all", "--timeout=180s")...)
 		case "status":
 			for _, a := range [][]string{{"get", "nodes", "-o", "wide"}, {"get", "pods", "-A"}, {"get", "sc"}, {"get", "pvc", "-A"}} {
 				if err = commandRun(ctx, nil, out, diag, "kubectl", o.kubeArgs(a...)...); err != nil {
@@ -308,6 +367,48 @@ func newKindCommand(parent context.Context, action string, out, diag io.Writer) 
 		return 0, nil
 	})
 	return cmd, nil
+}
+
+func setupKindTools(ctx context.Context, f *pflag.FlagSet, configPath string, o *clusterOptions, kindVersion string, out, diag io.Writer) (string, error) {
+	args := []string{}
+	if explicitFlag(f, "config") {
+		args = append(args, "--config", configPath)
+	}
+	kubectl := "kubectl"
+	for _, tool := range []struct {
+		path    *string
+		name    string
+		version string
+		install func(context.Context, io.Writer, io.Writer) (*cobra.Command, error)
+	}{
+		{&o.binary, "kind", kindVersion, newKindInstallCommand},
+		{&kubectl, "kubectl", o.nodeVersion, newKubectlInstallCommand},
+	} {
+		if _, err := exec.LookPath(*tool.path); err == nil {
+			continue
+		} else if *tool.path != tool.name {
+			return "", fmt.Errorf("%s 命令 %s 不可用：%w", tool.name, *tool.path, err)
+		}
+		dir, err := defaultKindLinkDir()
+		if err != nil {
+			return "", err
+		}
+		cmd, err := tool.install(ctx, out, diag)
+		if err != nil {
+			return "", err
+		}
+		cmd.SilenceErrors, cmd.SilenceUsage = true, true
+		cmd.SetArgs(append([]string{"--version", tool.version, "--link-dir", dir}, args...))
+		if err = cmd.ExecuteContext(ctx); err != nil {
+			return "", fmt.Errorf("安装 %s：%w", tool.name, err)
+		}
+		binary := tool.name
+		if runtime.GOOS == "windows" {
+			binary += ".exe"
+		}
+		*tool.path = filepath.Join(dir, binary)
+	}
+	return kubectl, nil
 }
 
 func switchKindContext(ctx context.Context, o clusterOptions, action string, out io.Writer) error {

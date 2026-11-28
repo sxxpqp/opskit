@@ -244,7 +244,7 @@ Docker、cri-dockerd、containerd 的 install 命令默认直接执行，不接�
 
 安装下载统一使用 `install.download_dir`；模板留空，默认用户目录下的 `.opskit/downloads`，不随工作目录变化。配置非空相对路径仍按配置文件目录解析；CLI `--download-dir` 优先，按当前目录解析。既有显式配置不自动改变，想使用新默认值请将 download_dir 设为 ""。
 
-`kind install` 会检查 kubectl 和 Docker 是否在 PATH 中，缺少时输出配套工具安装指引，但不阻止安装 kind 或自动安装依赖。kubectl 指令优先提示配置的 `kind.kubernetes.version`，无该版本时提示 `opskit kubectl install` 使用其默认版本。`kind create` 则要求配套工具齐备；缺少 kubectl、Docker、kind 时输出对应安装指令。配置的 `kind.binary` 或 CLI `--kind-bin` 不可用时，错误会列出该路径并提示修正。所有命令路径检查通过后才运行 `docker info`；Docker 不可用时提示启动并保留原始错误。这些检查不在 `kind create --dry-run` 中执行。
+`kind install` 会检查 kubectl 和 Docker 是否在 PATH 中，缺少时输出配套工具安装指引，但不阻止安装 kind 或自动安装依赖。kubectl 指令优先提示配置的 `kind.kubernetes.version`，无该版本时提示 `opskit kubectl install` 使用其默认版本。常规 `kind create` 流程要求配套工具齐备；缺少 kubectl、Docker、kind 时输出对应安装指令。配置的 `kind.binary` 或 CLI `--kind-bin` 不可用时，错误会列出该路径并提示修正。所有命令路径检查通过后才运行 `docker info`；Docker 不可用时提示启动并保留原始错误。这些检查不在 `kind create --dry-run` 中执行。
 
 同一下载根目录下的组件下载、安装和 `k8s create` 共用按完整 URL 区分的文件缓存，索引位于 `.cache`。复用前重新计算本地 SHA-256，文件或索引缺失、损坏时重新下载；原有的上游摘要和版本验证照常执行。版本、架构或下载源改变会使用不同 URL，不复用其他资源。JSON 发布元数据与安装脚本每次重新获取。缓存只在完整传输后登记，失败任务仍保留已完成文件；旧版没有索引的文件首次运行会重新获取。若上游修正了相同 URL 的内容，可删除该下载根目录的 `.cache` 索引强制重新获取。使用 sudo 或切换用户时应配置相同的绝对下载目录，才能跨入口共享缓存。
 
@@ -273,6 +273,16 @@ install:
 优先级为 CLI `--version` > k8s.kubernetes.version；缺少完整版本时报错，不隐式选择 latest。下载源优先级为 `--kubectl-download-base` > 环境变量 `KUBECTL_DOWNLOAD_BASE` > install.kubectl.download_base > 模板默认 Nexus 代理；空环境变量不覆盖 YAML。默认使用 Nexus `kubernetes-binaries` 代理。官方直连可选择 `https://dl.k8s.io/release` 或 `https://storage.googleapis.com/kubernetes-release/release`。URL 格式为 `<base>/<version>/bin/<os>/<arch>/kubectl[.exe]`，校验文件追加 `.sha256`；不跳过 TLS、摘要或安装后的版本检查。
 
 默认直接安装；`--dry-run` 只输出计划。`--bin-dir` 为按版本隔离的校验暂存目录，校验后将实体文件移入 `--link-dir` 指定的 PATH 命令目录，设置 `0755` 权限，不创建软链接；重新安装可替换 opskit 管理的旧软链接。下载及 PATH 注册沿用 kind 的共用实现。验证客户端 JSON 版本，不读取或连接 kubeconfig。SHA/HTTP/客户端版本校验失败时保留已有版本文件；已有其他来源的 PATH 入口不覆盖。测试覆盖原生测试程序的完整下载安装、重复安装、失败保护和帮助入口，真实集群访问仍需实际验收。
+
+## 一条命令创建 kind 集群
+
+```bash
+opskit kind create --setup --host-ip 192.168.1.20
+```
+
+先启动 Docker，将示例地址替换成宿主机实际 IPv4。`--setup` 安装缺失的 kind 和与节点 Kubernetes 同版本的 kubectl，沿用 `install.kind.download_base` 和 `install.kubectl.download_base`。Docker 启动节点容器并拉取 `kindest/node`。集群创建后，命令将 `mirrors.containerd` 应用到各节点内的 containerd，供后续工作负载镜像拉取。未配置映射时使用内嵌模板。
+
+`--host-ip` 覆盖 `kind.host_ip`。API Server 在该地址上监听，证书 SAN 包含该地址和 `127.0.0.1`，生成的 kubeconfig 使用宿主机地址。两处均留空时沿用 kind 默认回环监听。可加 `--dry-run` 预览配置。
 
 ## kind Ingress 入口端口
 
