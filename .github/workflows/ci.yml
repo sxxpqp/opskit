@@ -5,6 +5,9 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+concurrency:
+  group: ${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && format('ci-check-{0}', github.ref) || format('ci-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 permissions:
   contents: read
 jobs:
@@ -20,6 +23,9 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test -race ./...
+        env:
+          # Tests spawn this race-enabled binary as short-lived fixture processes.
+          GORACE: atexit_sleep_ms=0
   build:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     needs: test
@@ -146,14 +152,26 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Resolve GitHub's actual latest release, even if an older tag finishes later.
-          tag="$(gh api "repos/$GH_REPO/releases/latest" --jq '.tag_name')"
-          python3 scripts/download_links.py --tag "$tag" --readme --update-version
-          if git diff --quiet -- README.md downloads.json; then
-            exit 0
-          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add README.md downloads.json
-          git commit -m "docs: sync homepage and downloads to $tag"
-          git push origin HEAD:main
+          for attempt in 1 2 3; do
+            git fetch origin refs/heads/main
+            git checkout --detach FETCH_HEAD
+            base="$(git rev-parse HEAD)"
+            # Resolve the latest release again if a concurrent push requires regeneration.
+            tag="$(gh api "repos/$GH_REPO/releases/latest" --jq '.tag_name')"
+            python3 scripts/download_links.py --tag "$tag" --readme --update-version
+            if git diff --quiet -- README.md downloads.json; then
+              exit 0
+            fi
+            git add README.md downloads.json
+            git commit -m "docs: sync homepage and downloads to $tag"
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            git fetch origin refs/heads/main
+            if [[ "$(git rev-parse FETCH_HEAD)" == "$base" || "$attempt" == 3 ]]; then
+              exit 1
+            fi
+            echo "main advanced during homepage sync. Regenerating on the new tip."
+          done
