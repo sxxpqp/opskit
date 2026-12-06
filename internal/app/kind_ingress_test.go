@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -102,5 +104,26 @@ func TestKindIngressCreateVersionAndOptOut(t *testing.T) {
 	code, err, output = workflowRun(t, append(base, "--version", "v1.31.0", "--ingress=false")...)
 	if code != 0 || err != nil || strings.Contains(output, "deploy.yaml") || strings.Contains(output, "kubeadmConfigPatches") {
 		t.Fatal(code, err, output)
+	}
+}
+
+func TestKindIngressVerifyConfigAndOverride(t *testing.T) {
+	t.Chdir(t.TempDir())
+	path := filepath.Join(t.TempDir(), "opskit.yaml")
+	if err := os.WriteFile(path, []byte("schema_version: 1\nkind:\n  ingress:\n    verify: false\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	base := []string{"kind", "create", "--config", path, "--dry-run"}
+	code, err, out := workflowRun(t, base...)
+	if code != 0 || err != nil || !strings.Contains(out, "HTTP/HTTPS 自动验证已关闭") {
+		t.Fatal(code, err, out)
+	}
+	code, err, out = workflowRun(t, append(base, "--ingress-verify=true")...)
+	if code != 0 || err != nil || !strings.Contains(out, "HTTP/HTTPS 自动验证已开启") {
+		t.Fatal(code, err, out)
+	}
+	code, err, out = workflowRun(t, append(base, "--ingress=false", "--ingress-verify=true")...)
+	if code != 0 || err != nil || strings.Contains(out, "自动验证已开启") {
+		t.Fatal(code, err, out)
 	}
 }

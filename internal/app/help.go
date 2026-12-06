@@ -104,6 +104,7 @@ install 发现缺少 kubectl 或 Docker 时会提示安装命令；创建集群�
 示例:
   opskit kind install --version v0.17.0
   opskit kind create --version v1.24.7
+  opskit kind ingress verify
   opskit kind status
 
 使用 opskit kind <命令> --help 查看具体参数。`,

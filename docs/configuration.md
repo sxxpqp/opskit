@@ -236,7 +236,9 @@ Docker 的 script/binary 安装均自动配置 inotify：备份后更新 `/etc/s
 
 Docker、cri-dockerd、containerd 的 install 命令默认直接执行，不接受 `--apply`；需要预览时添加 `--dry-run`。
 
-`k8s.docker.version`、`k8s.criDockerd.version`、`k8s.containerd.version`、`k8s.runc.version`、`k8s.cniPlugins.version` 均为完整 vX.Y.Z；安装命令的 `--version` 优先于对应配置。containerd 另支持 `--runc-version` 和 `--cni-version`。缺省组合按 Kubernetes 次版本选择，见文末[组件自动配套版本](#kubernetes-组件自动配套版本)，不做 glibc 失败时静默降级。v1.24.7 + containerd v1.7.28 + runc v1.3.3 的 Ubuntu 单节点与两节点验证见验收记录，其他组合需单独验收。
+`k8s.docker.version`、`k8s.criDockerd.version`、`k8s.containerd.version`、`k8s.runc.version`、`k8s.cniPlugins.version` 均为完整 vX.Y.Z；安装命令的 `--version` 优先于对应配置。containerd 另支持 `--runc-version` 和 `--cni-version`。独立安装时，containerd v1.7.28 和 v2.2.6 使用下方项目固定组合。其他完整版本按指定的发布标签读取上游 runc 测试版本和 CNI plugins 依赖版本。CLI 显式配套版本优先于 YAML 显式配套版本，两者优先于自动选择。缺省组合按 Kubernetes 次版本选择，见文末[组件自动配套版本](#kubernetes-组件自动配套版本)，不做 glibc 失败时静默降级。v1.24.7 + containerd v1.7.28 + runc v1.3.3 的 Ubuntu 单节点与两节点验证见验收记录，其他组合需单独验收。
+
+对其他 containerd 版本，`install.containerd.companion_metadata_base` 指向 Nexus 的 `raw-githubusercontent` 代理根地址，可用 `--companion-metadata-base` 覆盖。预览或安装仅在组件版本未显式指定时读取目标标签对应的 `script/setup/runc-version` 与 `vendor/modules.txt`，后者无法读取时查询同一标签的 `go.mod`。预览只读取必要的元数据，不下载组件安装包。若标签缺少元数据，或只声明 Git 提交或预发布依赖，命令会提示使用 `--runc-version` 或 `--cni-version` 指定正式版本。两项都显式指定时无需访问元数据源。
 
 `install.docker.method` 为 script 或 binary，`install.docker.mirror` 为官方脚本的软件包源（默认清华 URL，也支持 Aliyun / AzureChinaCloud），和 `mirrors.docker` 的镜像拉取源分别设置。脚本源 `install.docker.script` 默认通过 Nexus 代理获取固定提交的官方脚本；二进制源 `install.docker.binary_base` 按 x86_64/aarch64 拼接 Docker 静态包。`install.containerd.download_base`、`install.runc.download_base`、`install.cni_plugins.download_base`、`install.cri_dockerd.download_base` 分别用于对应组件，默认使用项目 Nexus GitHub release 代理；可改成 https://github.com。
 
@@ -294,6 +296,7 @@ opskit kind create --setup --host-ip 192.168.1.20
 kind:
   ingress:
     enabled: true
+    verify: false
     version: v1.8.4
     download_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-githubusercontent
 ```
@@ -301,6 +304,10 @@ kind:
 用 `--ingress=false` 跳过部署，用 `--ingress-version` 或 `--ingress-download-base` 覆盖 YAML。可选的配套版本来自[上游兼容表](https://github.com/kubernetes/ingress-nginx#supported-versions)。Ingress NGINX v1.8.4 对应 Kubernetes 1.24～1.27，v1.9.6 对应 1.25～1.29。Ingress NGINX 已结束维护，此集成面向 Kind 测试集群。
 
 实际执行时，先从 Nexus 的 `raw-githubusercontent` 代理下载 `kubernetes/ingress-nginx/controller-<版本>/deploy/static/provider/kind/deploy.yaml`。节点就绪后使用该集群的 kubeconfig 和 context 执行 `kubectl apply -f -`，核对 Controller 镜像版本，并等待准入配置 Job 完成和 Controller Deployment 就绪。镜像由 Kind 节点按上游清单从 `registry.k8s.io` 拉取。应用的 Ingress 规则需要单独创建。
+
+`opskit kind create` 默认关闭冒烟测试。用 `--ingress-verify=true` 或 `kind.ingress.verify: true` 开启，Controller 就绪后执行，与 `--setup` 无关。也可运行 `opskit kind ingress verify` 单独验证已有集群，根据实际集群指定 `--name`、`--kubeconfig`、`--http-port` 和 `--https-port`。验证在临时命名空间部署测试 Pod、Service 和 Ingress，通过 `127.0.0.1` 和配置的 HTTP／HTTPS 宿主机端口检查两种路由是否返回测试后端名称。HTTPS 探针接受 Controller 的默认自签名证书。验证结束后提交临时命名空间的删除请求。验证失败时命令返回非零状态并保留集群。
+
+如果 YAML 已开启自动验证，可用 `--ingress-verify=false` 跳过。关闭 Ingress 安装时，创建命令同时跳过验证。`kind create --dry-run` 显示开关且不创建测试资源。
 
 下载失败时可修复下载源后重试创建。若集群已创建而部署失败，集群会保留。可用同一 kubeconfig 和 context 检查 `ingress-nginx` 命名空间，修复问题后对已映射端口且带有 `ingress-ready=true` 标签的集群重新应用同一个 Nexus 清单。现有集群的端口映射只能在创建时设置。
 
@@ -319,7 +326,7 @@ kind:
 | kubectl 二进制和校验文件 | `install.kubectl.download_base` |
 | Docker 官方安装脚本 | `install.docker.script` |
 | Docker 静态安装包 | `install.docker.binary_base` |
-| containerd | `install.containerd.download_base` |
+| containerd | `install.containerd.download_base`（安装包）、`install.containerd.companion_metadata_base`（配套版本元数据） |
 | runc | `install.runc.download_base` |
 | CNI plugins | `install.cni_plugins.download_base` |
 | cri-dockerd | `install.cri_dockerd.download_base` |
@@ -640,7 +647,7 @@ SSH 部署日志不再按 SSH/sudo 密码内容做全局替换，避免短密码
 
 ## Kubernetes 组件自动配套版本
 
-只需配置 `k8s.kubernetes.version` 和 `containerManager`，不必填写六份组件版本。`k8s create --version` 同样参与默认版本选择。可选的 `k8s.<组件>.version` 仍优先于配套默认值，且继续执行兼容校验；独立安装命令保留 `--version`。
+只需配置 `k8s.kubernetes.version` 和 `containerManager`，不必填写六份组件版本。程序使用同一套规则校验 `k8s create`、选了 containerd 的 `k8s download`、读取 Kubernetes 目标版本的 `containerd install`、指定了 containerd 的 `kubeadm init/join` 以及节点上已安装的 containerd。Kubernetes 1.24～1.25 可用 containerd 1.6／1.7，1.26～1.30 可用 1.6.15 起的 1.6 系列、1.7 或 2.x。不兼容的组合在预览时即报错。`k8s create --version` 同样参与默认版本选择。可选的 `k8s.<组件>.version` 仍优先于配套默认值，且继续执行兼容校验；独立安装命令保留 `--version`。
 
 | Kubernetes | crictl |
 | --- | --- |

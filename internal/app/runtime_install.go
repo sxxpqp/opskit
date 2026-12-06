@@ -43,13 +43,16 @@ type runtimeInstallSettings struct {
 		DownloadBase string `yaml:"download_base"`
 		ChecksumURL  string `yaml:"checksum_url"`
 	} `yaml:"go"`
-	Kubeadm     componentDownloadSettings `yaml:"kubeadm"`
-	Kubelet     componentDownloadSettings `yaml:"kubelet"`
-	Etcd        componentDownloadSettings `yaml:"etcd"`
-	CRITools    componentDownloadSettings `yaml:"cri_tools"`
-	Kind        componentDownloadSettings `yaml:"kind"`
-	Kubectl     componentDownloadSettings `yaml:"kubectl"`
-	Containerd  componentDownloadSettings `yaml:"containerd"`
+	Kubeadm    componentDownloadSettings `yaml:"kubeadm"`
+	Kubelet    componentDownloadSettings `yaml:"kubelet"`
+	Etcd       componentDownloadSettings `yaml:"etcd"`
+	CRITools   componentDownloadSettings `yaml:"cri_tools"`
+	Kind       componentDownloadSettings `yaml:"kind"`
+	Kubectl    componentDownloadSettings `yaml:"kubectl"`
+	Containerd struct {
+		componentDownloadSettings `yaml:",inline"`
+		CompanionMetadataBase     string `yaml:"companion_metadata_base"`
+	} `yaml:"containerd"`
 	Runc        componentDownloadSettings `yaml:"runc"`
 	CNIPlugins  componentDownloadSettings `yaml:"cni_plugins"`
 	CRIDockerd  componentDownloadSettings `yaml:"cri_dockerd"`
@@ -83,14 +86,15 @@ func newRuntimeInstallCommand(parent context.Context, tool string, out, diag io.
 	source := f.String("url", "", "覆盖主安装包或 Docker 官方脚本 URL")
 	checksum := f.String("sha256", "", "主安装包 SHA-256；指定后强制校验")
 	timeout := f.Duration("timeout", 15*time.Minute, "安装总超时")
-	var method, mirror, runc, cni *string
+	var method, mirror, runc, cni, companionBase *string
 	if tool == "docker" {
 		method = f.String("method", "script", "script 或 binary；配置 install.docker.method")
 		mirror = f.String("mirror", defaults.Docker.Mirror, "官方脚本软件包源：HTTP(S) 根地址、Aliyun 或 AzureChinaCloud；配置 install.docker.mirror")
 	}
 	if tool == "containerd" {
-		runc = f.String("runc-version", "v1.2.6", "配套 runc 版本")
-		cni = f.String("cni-version", "v1.5.1", "CNI plugins 版本")
+		runc = f.String("runc-version", "", "显式指定配套 runc 版本，省略时自动解析")
+		cni = f.String("cni-version", "", "显式指定配套 CNI plugins 版本，省略时自动解析")
+		companionBase = f.String("companion-metadata-base", defaults.Containerd.CompanionMetadataBase, "containerd 发布标签元数据根地址；install.containerd.companion_metadata_base")
 	}
 	bindCommand(cmd, func() (int, error) {
 		if f.NArg() != 0 {
@@ -116,19 +120,45 @@ func newRuntimeInstallCommand(parent context.Context, tool string, out, diag io.
 			setConfigFlag(f, "version", c.Versions.CRIDockerd)
 		case "containerd":
 			setConfigFlag(f, "version", c.Versions.Containerd)
-			setConfigFlag(f, "runc-version", c.Versions.Runc)
-			setConfigFlag(f, "cni-version", c.Versions.CNIPlugins)
+			setConfigFlag(f, "runc-version", c.K8s.Runc.Version)
+			setConfigFlag(f, "cni-version", c.K8s.CNIPlugins.Version)
+			setConfigFlag(f, "companion-metadata-base", c.Install.Containerd.CompanionMetadataBase)
 		}
 		if !versionPattern.MatchString("v" + strings.TrimPrefix(*version, "v")) {
 			return 2, errors.New("必须指定完整 --version vX.Y.Z 或配置 versions 对应项")
 		}
 		*version = "v" + strings.TrimPrefix(*version, "v")
+		if tool == "containerd" && c.K8s.Kubernetes.Version != "" && c.K8s.Kubernetes.ContainerManager != "docker" {
+			minor, err := kubeadmMinor(c.K8s.Kubernetes.Version)
+			if err != nil {
+				return 2, err
+			}
+			if err := checkConfiguredContainerd(minor, *version); err != nil {
+				return 2, err
+			}
+		}
 		if *arch != "amd64" && *arch != "arm64" {
 			return 2, errors.New("只支持 Linux amd64/arm64")
 		}
 		if *timeout <= 0 {
 			return 2, errors.New("timeout 必须大于零")
 		}
+		if !*dryRun {
+			if runtime.GOOS != "linux" || runtime.GOARCH != *arch {
+				return 1, errors.New("必须在目标架构的 Linux 主机执行；macOS/Windows 请使用 Linux VM/WSL2")
+			}
+			if os.Geteuid() != 0 {
+				return 1, errors.New("安装需要 root 权限")
+			}
+			if _, err := os.Stat("/run/systemd/system"); err != nil {
+				return 1, errors.New("安装需要正在运行的 systemd")
+			}
+			if _, err := exec.LookPath("systemctl"); err != nil {
+				return 1, err
+			}
+		}
+		ctx, cancel := context.WithTimeout(parent, *timeout)
+		defer cancel()
 		baseFor := func(value, fallback string) string {
 			if value == "" {
 				value = fallback
@@ -177,6 +207,15 @@ func newRuntimeInstallCommand(parent context.Context, tool string, out, diag io.
 			cniBase := baseFor(c.Install.CNIPlugins.DownloadBase, defaults.CNIPlugins.DownloadBase)
 			if !strings.HasPrefix(*version, "v1.") && !strings.HasPrefix(*version, "v2.") {
 				return 2, errors.New("containerd 仅支持 1.x/2.x")
+			}
+			defaultRunc, defaultCNI := containerdCompanionDefaults(*version)
+			setConfigFlag(f, "runc-version", defaultRunc)
+			setConfigFlag(f, "cni-version", defaultCNI)
+			if *runc == "" || *cni == "" {
+				*runc, *cni, err = resolveContainerdCompanions(ctx, *companionBase, *version, *runc, *cni, out)
+				if err != nil {
+					return 1, err
+				}
 			}
 			for _, v := range []string{*runc, *cni} {
 				if !versionPattern.MatchString("v" + strings.TrimPrefix(v, "v")) {
@@ -229,20 +268,6 @@ func newRuntimeInstallCommand(parent context.Context, tool string, out, diag io.
 		if *dryRun {
 			fmt.Fprintln(out, "仅预览；去掉 --dry-run 执行安装。")
 			return 0, nil
-		}
-		if runtime.GOOS != "linux" || runtime.GOARCH != *arch {
-			return 1, errors.New("必须在目标架构的 Linux 主机执行；macOS/Windows 请使用 Linux VM/WSL2")
-		}
-		if os.Geteuid() != 0 {
-			return 1, errors.New("安装需要 root 权限")
-		}
-		if _, err := os.Stat("/run/systemd/system"); err != nil {
-			return 1, errors.New("安装需要正在运行的 systemd")
-		}
-		ctx, cancel := context.WithTimeout(parent, *timeout)
-		defer cancel()
-		if _, err := exec.LookPath("systemctl"); err != nil {
-			return 1, err
 		}
 		if tool == "docker" {
 			if _, err := exec.LookPath("sysctl"); err != nil {
@@ -608,11 +633,18 @@ func runtimeUnits(tool string) map[string]string {
 }
 
 // Bound compressed downloads as well as expanded tar entries.
-type runtimeDownloadBuffer struct{ bytes.Buffer }
+type runtimeDownloadBuffer struct {
+	bytes.Buffer
+	limit int
+}
 
 func (b *runtimeDownloadBuffer) Write(p []byte) (int, error) {
-	if len(p) > (256<<20)-b.Len() {
-		return 0, errors.New("安装包下载大小超过 256 MiB")
+	limit := b.limit
+	if limit == 0 {
+		limit = 256 << 20
+	}
+	if len(p) > limit-b.Len() {
+		return 0, fmt.Errorf("下载大小超过 %d 字节", limit)
 	}
 	return b.Buffer.Write(p)
 }

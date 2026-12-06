@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -101,6 +102,8 @@ func fakeWorkflowTool() {
 			if os.Getenv("OPSKIT_FAKE_KS_EXISTS") != "" {
 				fmt.Print("namespace/kubesphere-system")
 			}
+		case strings.Contains(args, "wait --for=condition=Ready pod/ingress-smoke-backend") && os.Getenv("OPSKIT_FAKE_INGRESS_NOT_READY") == "1":
+			os.Exit(1)
 		case strings.Contains(args, "get deployment/ingress-nginx-controller"):
 			fmt.Print("registry.k8s.io/ingress-nginx/controller:v1.8.4@sha256:fixture")
 		case strings.Contains(args, "apply -f -"):
@@ -200,6 +203,22 @@ func TestCreateDryRunDefaultExecutionAndExisting(t *testing.T) {
 		fmt.Fprint(w, manifest)
 	}))
 	defer server.Close()
+	routeHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/hostname" || !strings.HasPrefix(r.Host, "opskit-ingress-") || !strings.HasSuffix(r.Host, ".test") {
+			t.Errorf("unexpected route request %s%s", r.Host, r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, "ingress-smoke-backend")
+	})
+	httpServer := httptest.NewServer(routeHandler)
+	defer httpServer.Close()
+	httpsServer := httptest.NewTLSServer(routeHandler)
+	defer httpsServer.Close()
+	_, httpPort, _ := net.SplitHostPort(httpServer.Listener.Addr().String())
+	_, httpsPort, _ := net.SplitHostPort(httpsServer.Listener.Addr().String())
+	args = append(args, "--http-port", httpPort, "--https-port", httpsPort)
+
 	cfg := filepath.Join(dir, "opskit.yaml")
 	if err := os.WriteFile(cfg, []byte("schema_version: 1\nkind:\n  ingress:\n    download_base: "+server.URL+"/nexus\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -212,7 +231,7 @@ func TestCreateDryRunDefaultExecutionAndExisting(t *testing.T) {
 	if _, e := os.Stat(filepath.Join(dir, "events")); !os.IsNotExist(e) {
 		t.Fatal("preview executed commands")
 	}
-	if !strings.Contains(text, "kindest/node:v1.24.7") || !strings.Contains(text, "未创建集群") {
+	if !strings.Contains(text, "kindest/node:v1.24.7") || !strings.Contains(text, "未创建集群") || !strings.Contains(text, "HTTP/HTTPS 自动验证已关闭") {
 		t.Fatal(text)
 	}
 	code, err, _ = workflowRun(t, append(args, "--apply")...)
@@ -222,7 +241,7 @@ func TestCreateDryRunDefaultExecutionAndExisting(t *testing.T) {
 	if _, e := os.Stat(filepath.Join(dir, "events")); !os.IsNotExist(e) {
 		t.Fatal("invalid flags executed commands")
 	}
-	code, err, text = workflowRun(t, args...)
+	code, err, text = workflowRun(t, append(args, "--ingress-verify=true")...)
 	if code != 0 || err != nil {
 		t.Fatal(code, err, text)
 	}
@@ -257,6 +276,49 @@ func TestCreateDryRunDefaultExecutionAndExisting(t *testing.T) {
 	if ready < 0 || apply <= ready || rollout <= apply {
 		t.Fatal(events)
 	}
+	verify := strings.Index(events, "create namespace opskit-ingress-")
+	clean := strings.Index(events, "delete namespace opskit-ingress-")
+	if verify <= rollout || clean <= verify || !strings.Contains(text, "HTTP/HTTPS 验证通过") {
+		t.Fatal(events, text)
+	}
+	if err := os.Remove(filepath.Join(dir, "events")); err != nil {
+		t.Fatal(err)
+	}
+	code, err, text = workflowRun(t, args...)
+	if code != 0 || err != nil {
+		t.Fatal(code, err, text)
+	}
+	record, err = os.ReadFile(filepath.Join(dir, "events"))
+	if err != nil || strings.Contains(string(record), "create namespace opskit-ingress-") || !strings.Contains(string(record), "rollout status deployment/ingress-nginx-controller") {
+		t.Fatal(string(record), err)
+	}
+
+	if err := os.Remove(filepath.Join(dir, "events")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OPSKIT_FAKE_INGRESS_NOT_READY", "1")
+	code, err, text = workflowRun(t, append(args, "--ingress-verify=true")...)
+	if code != 1 || err == nil || !strings.Contains(err.Error(), "Ingress HTTP/HTTPS 验证失败") {
+		t.Fatal(code, err, text)
+	}
+	record, err = os.ReadFile(filepath.Join(dir, "events"))
+	if err != nil || !strings.Contains(string(record), "delete namespace opskit-ingress-") || strings.Contains(string(record), "delete cluster") {
+		t.Fatal(string(record), err)
+	}
+
+	if err := os.Remove(filepath.Join(dir, "events")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OPSKIT_FAKE_INGRESS_NOT_READY", "")
+	code, err, text = workflowRun(t, "kind", "ingress", "verify", "--name", "test", "--kubeconfig", config, "--http-port", httpPort, "--https-port", httpsPort)
+	if code != 0 || err != nil || !strings.Contains(text, "HTTP/HTTPS 验证通过") {
+		t.Fatal(code, err, text)
+	}
+	record, err = os.ReadFile(filepath.Join(dir, "events"))
+	if err != nil || strings.Contains(string(record), "create cluster") || !strings.Contains(string(record), "delete namespace opskit-ingress-") {
+		t.Fatal(string(record), err)
+	}
+
 	t.Setenv("OPSKIT_FAKE_EXISTING", "test\n")
 	code, err, _ = workflowRun(t, args...)
 	if code == 0 || err == nil {

@@ -133,10 +133,7 @@ func validateCluster(c *clusterSettings) error {
 		return errors.New("k8s.kubernetes.clusterName 不能为空")
 	}
 	if c.Kubernetes.ContainerManager == "containerd" {
-		if !versionPattern.MatchString(c.Containerd.Version) {
-			return errors.New("必须指定 k8s.containerd.version")
-		}
-		if err := checkKubeadmContainerd(minor, c.Containerd.Version); err != nil {
+		if err := checkConfiguredContainerd(minor, c.Containerd.Version); err != nil {
 			return err
 		}
 	}

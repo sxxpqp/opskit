@@ -171,6 +171,11 @@ func newKubeadmCommand(parent context.Context, action string, out, diag io.Write
 			}
 			return 0, nil
 		}
+		if c.K8s.Containerd.Version != "" && !strings.HasSuffix(o.CRISocket, "/cri-dockerd.sock") {
+			if err := checkConfiguredContainerd(minor, c.K8s.Containerd.Version); err != nil {
+				return 2, err
+			}
+		}
 		data, err := renderKubeadm(action, *version, o)
 		if err != nil {
 			return 2, err

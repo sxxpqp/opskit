@@ -61,6 +61,7 @@ install:
     binary_base: https://mirrors.aliyun.com/docker-ce/linux/static/stable
   containerd:
     download_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github
+    companion_metadata_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-githubusercontent  # --companion-metadata-base
   runc:
     download_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github
   cni_plugins:
@@ -151,8 +152,9 @@ k8s:
   etcd:
     version: ""
   # containerd/runc/criTools/cniPlugins/docker/criDockerd 默认按 Kubernetes 版本自动选择。
-  # 运行时按 KK 配套：K8s 1.24～1.29 使用 containerd 1.7 / Docker 28；1.30 使用 containerd 2.2 / Docker 29。
+  # 默认配套：K8s 1.24～1.29 使用 containerd v1.7.28 / Docker 28；1.30 使用 containerd v2.2.6 / Docker 29。
   # 高级覆盖示例：containerd: {version: v1.7.24}；仍执行版本兼容检查。
+  # 独立安装 containerd 按指定版本配套。项目固定组合直接读取，其他版本查询上游同名发布标签。
   network:
     kubePodsCIDR: 10.244.0.0/16
     kubeServiceCIDR: 10.96.0.0/12
@@ -204,6 +206,7 @@ kind:
   https_port: 443
   ingress:
     enabled: true  # kind create --ingress=false 跳过 Controller 安装
+    verify: false  # --ingress-verify=true 启用创建后的 HTTP/HTTPS 路由验证
     version: v1.8.4  # --ingress-version；适配默认 Kubernetes v1.24.7
     download_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-githubusercontent  # --ingress-download-base
 

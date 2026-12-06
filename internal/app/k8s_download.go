@@ -206,7 +206,16 @@ func selectedClusterAssets(c fileConfig, arch string, names []string) ([]cluster
 				return nil, false, errors.New("k8s.criTools.version 必须与 Kubernetes 同 minor")
 			}
 		}
-		versions := map[string]string{"containerd": c.K8s.Containerd.Version, "runc": c.K8s.Runc.Version, "cni-plugins": c.K8s.CNIPlugins.Version, "docker": c.K8s.Docker.Version, "cri-dockerd": c.K8s.CRIDockerd.Version}
+		if name == "containerd" {
+			minor, err := kubeadmMinor(c.K8s.Kubernetes.Version)
+			if err != nil {
+				return nil, false, err
+			}
+			if err := checkConfiguredContainerd(minor, c.K8s.Containerd.Version); err != nil {
+				return nil, false, err
+			}
+		}
+		versions := map[string]string{"runc": c.K8s.Runc.Version, "cni-plugins": c.K8s.CNIPlugins.Version, "docker": c.K8s.Docker.Version, "cri-dockerd": c.K8s.CRIDockerd.Version}
 		if v, ok := versions[name]; ok && !versionPattern.MatchString(v) {
 			return nil, false, fmt.Errorf("%s 必须使用完整 vX.Y.Z 版本", name)
 		}

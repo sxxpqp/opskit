@@ -274,7 +274,7 @@ func TestClusterOrchestrationDownloadsOnceAndJoins(t *testing.T) {
 			calicoSum := sha256.Sum256([]byte(calicoTestManifest))
 			c.Install.Calico.SHA256 = fmt.Sprintf("%x", calicoSum)
 			c.Install.DownloadDir = t.TempDir()
-			for _, setting := range []*componentDownloadSettings{&c.Install.Kubeadm, &c.Install.Kubelet, &c.Install.Kubectl, &c.Install.CRITools, &c.Install.Containerd, &c.Install.Runc, &c.Install.CNIPlugins} {
+			for _, setting := range []*componentDownloadSettings{&c.Install.Kubeadm, &c.Install.Kubelet, &c.Install.Kubectl, &c.Install.CRITools, &c.Install.Containerd.componentDownloadSettings, &c.Install.Runc, &c.Install.CNIPlugins} {
 				setting.DownloadBase = server.URL
 			}
 			var events []string

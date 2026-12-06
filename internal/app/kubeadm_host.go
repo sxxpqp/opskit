@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
@@ -299,23 +298,6 @@ func checkKubeadmNode(ctx context.Context, version string, minor int, socket str
 	}
 	return validateClusterRuntimeInfo(raw)
 }
-func checkKubeadmContainerd(k8sMinor int, text string) error {
-	match := regexp.MustCompile(`\bv?(\d+)\.(\d+)\.(\d+)\b`).FindStringSubmatch(text)
-	if len(match) != 4 {
-		return errors.New("无法识别 containerd 版本")
-	}
-	major, _ := strconv.Atoi(match[1])
-	minor, _ := strconv.Atoi(match[2])
-	patch, _ := strconv.Atoi(match[3])
-	if major == 1 && (minor == 7 || (minor == 6 && (k8sMinor < 26 || patch >= 15))) {
-		return nil
-	}
-	if major == 2 && k8sMinor >= 26 {
-		return nil
-	}
-	return errors.New("containerd 与 Kubernetes 组合不在支持范围；Kubernetes 1.24/1.25 使用 containerd 1.6/1.7，1.26+ 的 1.6 至少为 1.6.15；不自动降级")
-}
-
 func checkKubeadmAdvertiseAddress(address string) error {
 	addresses, err := net.InterfaceAddrs()
 	if err != nil {

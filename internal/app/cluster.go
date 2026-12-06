@@ -235,7 +235,7 @@ func newKindCommand(parent context.Context, action string, out, diag io.Writer) 
 	path := f.String("config", defaultConfigPath, "统一配置文件")
 	o := clusterFlags(f)
 	var dryRun, setup bool
-	var ingressEnabled bool
+	var ingressEnabled, ingressVerify bool
 	var ingressVersion, ingressDownloadBase string
 	if action == "delete" {
 		f.BoolVar(&dryRun, "dry-run", false, "仅预览删除，不执行")
@@ -251,6 +251,7 @@ func newKindCommand(parent context.Context, action string, out, diag io.Writer) 
 		}
 		ingress := defaults.Kind.Ingress
 		f.BoolVar(&ingressEnabled, "ingress", ingress.Enabled == nil || *ingress.Enabled, "创建后部署 Ingress NGINX，可用 --ingress=false 跳过，对应 kind.ingress.enabled")
+		f.BoolVar(&ingressVerify, "ingress-verify", ingress.Verify != nil && *ingress.Verify, "部署 Ingress 后验证宿主机 HTTP/HTTPS 路由，对应 kind.ingress.verify")
 		f.StringVar(&ingressVersion, "ingress-version", ingress.Version, "Ingress NGINX 完整版本，对应 kind.ingress.version")
 		f.StringVar(&ingressDownloadBase, "ingress-download-base", ingress.DownloadBase, "Ingress 清单下载源根地址，对应 kind.ingress.download_base")
 	}
@@ -275,6 +276,9 @@ func newKindCommand(parent context.Context, action string, out, diag io.Writer) 
 			if c.Kind.Ingress.Enabled != nil {
 				setConfigFlag(f, "ingress", strconv.FormatBool(*c.Kind.Ingress.Enabled))
 			}
+			if c.Kind.Ingress.Verify != nil {
+				setConfigFlag(f, "ingress-verify", strconv.FormatBool(*c.Kind.Ingress.Verify))
+			}
 			setConfigFlag(f, "ingress-version", c.Kind.Ingress.Version)
 			setConfigFlag(f, "ingress-download-base", c.Kind.Ingress.DownloadBase)
 			var ingressSource string
@@ -292,6 +296,11 @@ func newKindCommand(parent context.Context, action string, out, diag io.Writer) 
 			fmt.Fprintf(out, "Ingress 端口: 0.0.0.0:%d → control-plane:80，0.0.0.0:%d → control-plane:443\n", o.httpPort, o.httpsPort)
 			if ingressEnabled {
 				fmt.Fprintf(out, "Ingress NGINX %s 清单: %s\n", ingressVersion, ingressSource)
+				if ingressVerify {
+					fmt.Fprintln(out, "Ingress HTTP/HTTPS 自动验证已开启。")
+				} else {
+					fmt.Fprintln(out, "Ingress HTTP/HTTPS 自动验证已关闭。")
+				}
 			}
 			fmt.Fprintf(out, "KS 控制台端口: 0.0.0.0:%d → control-plane:30880\n", o.port)
 			if dryRun {
@@ -383,8 +392,23 @@ func newKindCommand(parent context.Context, action string, out, diag io.Writer) 
 				if err = installKindIngress(ctx, kubectl, *o, manifest.Bytes(), ingressVersion, out, diag); err != nil {
 					return 1, fmt.Errorf("集群 %s 已创建，Ingress NGINX %s 安装失败: %w", o.name, ingressVersion, err)
 				}
+				if ingressVerify {
+					if err = verifyKindIngress(ctx, kubectl, *o, out, diag); err != nil {
+						return 1, fmt.Errorf("集群 %s 已创建，Ingress HTTP/HTTPS 验证失败: %w", o.name, err)
+					}
+				}
 			}
 			return 0, nil
+		case "verify":
+			kubectl, err := exec.LookPath("kubectl")
+			if err != nil {
+				return 3, fmt.Errorf("未找到 kubectl；请先执行 %s：%w", kindKubectlInstallHint(o.nodeVersion), err)
+			}
+			if err = waitKindIngressController(ctx, kubectl, *o, out, diag); err != nil {
+				return 1, err
+			}
+			return 0, verifyKindIngress(ctx, kubectl, *o, out, diag)
+
 		case "status":
 			for _, a := range [][]string{{"get", "nodes", "-o", "wide"}, {"get", "pods", "-A"}, {"get", "sc"}, {"get", "pvc", "-A"}} {
 				if err = commandRun(ctx, nil, out, diag, "kubectl", o.kubeArgs(a...)...); err != nil {

@@ -7,6 +7,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -261,5 +263,107 @@ func TestRemovedFlatInstallKeysRejected(t *testing.T) {
 				t.Fatal("removed flat install key accepted")
 			}
 		})
+	}
+}
+
+func TestContainerdInstallSelectsCompanionsForTargetVersion(t *testing.T) {
+	t.Chdir(t.TempDir())
+	config := filepath.Join(t.TempDir(), "opskit.yaml")
+	if err := os.WriteFile(config, []byte("schema_version: 1\nk8s:\n  kubernetes:\n    version: v1.30.0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	overrides := filepath.Join(t.TempDir(), "overrides.yaml")
+	if err := os.WriteFile(overrides, []byte("schema_version: 1\nk8s:\n  runc: {version: v1.3.5}\n  cniPlugins: {version: v1.8.0}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{"1.7", []string{"--version", "v1.7.28"}, []string{"runc v1.3.3", "cni v1.9.1"}},
+		{"2.2", []string{"--version", "2.2.6"}, []string{"containerd v2.2.6", "runc v1.3.6", "cni v1.9.1"}},
+		{"containerd flag overrides projected kubernetes profile", []string{"--config", config, "--version", "v1.7.28"}, []string{"runc v1.3.3", "cni v1.9.1"}},
+		{"explicit overrides", []string{"--config", overrides, "--version", "v2.2.6", "--cni-version", "v1.9.0"}, []string{"runc v1.3.5", "cni v1.9.0"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, err, out := workflowRun(t, append([]string{"containerd", "install", "--dry-run"}, tc.args...)...)
+			if code != 0 || err != nil {
+				t.Fatal(code, err, out)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(out, want) {
+					t.Fatalf("missing %q in %s", want, out)
+				}
+			}
+		})
+	}
+}
+
+func TestContainerdInstallReadsCompanionsFromReleaseTag(t *testing.T) {
+	t.Chdir(t.TempDir())
+	requests := make(chan string, 8)
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests <- r.URL.Path
+		switch r.URL.Path {
+		case "/raw/containerd/containerd/v2.2.7/script/setup/runc-version":
+			_, _ = w.Write([]byte("v1.3.6\n"))
+		case "/raw/containerd/containerd/v2.2.7/vendor/modules.txt":
+			_, _ = w.Write([]byte("# github.com/containernetworking/cni v1.3.0\n## explicit\n# github.com/containernetworking/plugins v1.9.0\n## explicit\n"))
+		case "/raw/containerd/containerd/v2.1.3/go.mod":
+			_, _ = w.Write([]byte("module github.com/containerd/containerd/v2\nrequire (\n\tgithub.com/containernetworking/plugins v1.7.1 // indirect\n)\n"))
+		case "/raw/containerd/containerd/v2.3.0/script/setup/runc-version":
+			_, _ = w.Write([]byte("0123456789abcdef\n"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer source.Close()
+	config := filepath.Join(t.TempDir(), "opskit.yaml")
+	if err := os.WriteFile(config, []byte("schema_version: 1\ninstall:\n  containerd:\n    companion_metadata_base: "+source.URL+"/raw\nk8s:\n  kubernetes:\n    version: v1.30.0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	drain := func() []string {
+		var paths []string
+		for len(requests) != 0 {
+			paths = append(paths, <-requests)
+		}
+		return paths
+	}
+	base := []string{"containerd", "install", "--config", config, "--dry-run"}
+	code, err, output := workflowRun(t, append(base, "--version", "v2.2.7")...)
+	if code != 0 || err != nil || !strings.Contains(output, "runc v1.3.6") || !strings.Contains(output, "cni v1.9.0") {
+		t.Fatal(code, err, output)
+	}
+	if paths := drain(); len(paths) != 2 {
+		t.Fatalf("expected both files for the requested tag: %v", paths)
+	}
+	code, err, output = workflowRun(t, append(base, "--version", "v2.2.7", "--runc-version", "v1.4.0")...)
+	if code != 0 || err != nil || !strings.Contains(output, "runc v1.4.0") {
+		t.Fatal(code, err, output)
+	}
+	if paths := drain(); len(paths) != 1 || !strings.HasSuffix(paths[0], "/vendor/modules.txt") {
+		t.Fatalf("explicit runc must skip its lookup: %v", paths)
+	}
+	code, err, output = workflowRun(t, append(base, "--version", "v2.1.3", "--runc-version", "v1.3.3")...)
+	if code != 0 || err != nil || !strings.Contains(output, "cni v1.7.1") {
+		t.Fatal(code, err, output)
+	}
+	if paths := drain(); len(paths) != 2 || !strings.HasSuffix(paths[0], "/vendor/modules.txt") || !strings.HasSuffix(paths[1], "/go.mod") {
+		t.Fatalf("expected go.mod fallback only when vendor metadata is unavailable: %v", paths)
+	}
+
+	code, err, output = workflowRun(t, append(base, "--version", "v2.0.0", "--runc-version", "v1.4.0", "--cni-version", "v1.8.0")...)
+	if code != 0 || err != nil || len(drain()) != 0 {
+		t.Fatal(code, err, output)
+	}
+	code, err, _ = workflowRun(t, append(base, "--version", "v2.3.0")...)
+	if code == 0 || err == nil || !strings.Contains(err.Error(), "--runc-version") {
+		t.Fatal(code, err)
+	}
+	drain()
+	code, err, _ = workflowRun(t, append(base, "--version", "v2.0.0", "--runc-version", "v1.4.0")...)
+	if code == 0 || err == nil || !strings.Contains(err.Error(), "--cni-version") || !strings.Contains(err.Error(), "404") {
+		t.Fatal(code, err)
 	}
 }

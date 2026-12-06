@@ -190,6 +190,15 @@ func newRootCommand(ctx context.Context, out, diag io.Writer, version string) (*
 			return nil, err
 		}
 	}
+	ingress := &cobra.Command{Use: "ingress", Short: "验证已有 Kind 集群的 Ingress"}
+	verifyIngress, err := newKindCommand(ctx, "verify", out, diag)
+	if err != nil {
+		return nil, err
+	}
+	verifyIngress.Short = "临时部署测试服务并验证宿主机 HTTP/HTTPS 路由"
+	ingress.AddCommand(verifyIngress)
+	groups["kind"].AddCommand(ingress)
+
 	for _, tool := range []string{"docker", "containerd", "go", "npm", "pip", "maven"} {
 		cmd, err := newMirrorCommand(ctx, tool, out, diag)
 		if err = add("mirror", "设置 "+tool+" 镜像源或代理", cmd, err); err != nil {

@@ -47,6 +47,18 @@ func TestClusterComponentDefaults(t *testing.T) {
 		t.Fatal("unsupported Kubernetes accepted")
 	}
 }
+func TestClusterComponentDefaultsFollowConfiguredContainerd(t *testing.T) {
+	var c clusterSettings
+	c.Kubernetes.Version = "v1.30.0"
+	c.Containerd.Version = "v1.7.28"
+	if err := applyClusterComponentDefaults(&c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Runc.Version != "v1.3.3" || c.CNIPlugins.Version != "v1.9.1" {
+		t.Fatalf("wrong companions: runc=%s, CNI plugins=%s", c.Runc.Version, c.CNIPlugins.Version)
+	}
+}
+
 func mustMinor(t *testing.T, version string) int {
 	t.Helper()
 	m, err := kubeadmMinor(version)
@@ -70,5 +82,47 @@ func TestClusterComponentDefaultsCLIOverride(t *testing.T) {
 		if code != 0 || err != nil || !strings.Contains(out.String(), "v1.28.0") {
 			t.Fatalf("%v: %d %v %s", args, code, err, out.String())
 		}
+	}
+}
+
+func TestKubernetesContainerdCompatibilityAcrossCommands(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "worker.yaml")
+	for _, tc := range []struct {
+		name       string
+		kubernetes string
+		containerd string
+		want       string
+		compatible bool
+	}{
+		{"1.24 rejects containerd 2", "v1.24.7", "v2.2.6", "", false},
+		{"1.26 rejects old containerd 1.6 patch", "v1.26.0", "v1.6.14", "", false},
+		{"1.24 defaults to containerd 1.7", "v1.24.7", "", "1.7.28", true},
+		{"1.30 defaults to containerd 2.2", "v1.30.0", "", "2.2.6", true},
+		{"1.30 accepts permitted explicit override", "v1.30.0", "v1.7.28", "1.7.28", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config := "schema_version: 1\nk8s:\n  kubernetes:\n    version: " + tc.kubernetes + "\n    containerManager: containerd\n"
+			if tc.containerd != "" {
+				config += "  containerd: {version: " + tc.containerd + "}\n"
+			}
+			if err := os.WriteFile(path, []byte(config), 0600); err != nil {
+				t.Fatal(err)
+			}
+			for _, command := range [][]string{
+				{"k8s", "download", "--components", "containerd"},
+				{"containerd", "install"},
+				{"kubeadm", "init", "--advertise-address", "192.168.10.10"},
+			} {
+				args := append(command, "--config", path, "--dry-run")
+				code, err, out := workflowRun(t, args...)
+				if !tc.compatible {
+					if code != 2 || err == nil || !strings.Contains(err.Error(), "containerd "+tc.containerd) || !strings.Contains(err.Error(), "Kubernetes") {
+						t.Fatalf("%v: %d %v %s", args, code, err, out)
+					}
+				} else if code != 0 || err != nil || (command[0] != "kubeadm" && !strings.Contains(out, tc.want)) {
+					t.Fatalf("%v: %d %v %s", args, code, err, out)
+				}
+			}
+		})
 	}
 }

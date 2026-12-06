@@ -169,7 +169,7 @@ k8s:
 | 1.24～1.29 | v1.7.28 | v1.3.3 | v28.5.2 |
 | 1.30 | v2.2.6 | v1.3.6 | v29.6.2 |
 
-CNI plugins 固定 v1.9.1，cri-dockerd 固定 v0.4.7；crictl 按 Kubernetes 次版本选择。运行时使用 KK 组件表的 Docker 内置 containerd／runc 配套组合，固定在代码中，不运行时查询 latest。可选 `k8s.<组件>.version` 覆盖默认值，仍检查兼容性；完整表见[配套版本指南](docs/configuration.md#kubernetes-组件自动配套版本)。
+CNI plugins 固定 v1.9.1，cri-dockerd 固定 v0.4.7；crictl 按 Kubernetes 次版本选择。运行时使用 KK 组件表的 Docker 内置 containerd／runc 配套组合，固定在代码中，不运行时查询 latest。可选 `k8s.<组件>.version` 覆盖默认值。创建集群、按 Kubernetes 版本下载或安装 containerd、使用 kubeadm 初始化或加入节点时，都使用程序中的 Kubernetes／containerd 兼容规则。完整表见[配套版本指南](docs/configuration.md#kubernetes-组件自动配套版本)。
 
 ### 部署流程与边界
 
@@ -235,7 +235,8 @@ opskit go install --version 1.26.2
 opskit kubectl install --version v1.24.7
 opskit kind install --version v0.17.0
 # 以下运行时路线按需选择，不要在同一节点重复安装
-opskit containerd install --version v1.7.28 --runc-version v1.3.3 --cni-version v1.9.1
+opskit containerd install --version v1.7.28
+opskit containerd install --version v2.2.7 --dry-run
 opskit docker install --version v28.5.2 --method binary
 opskit cri-dockerd install --version v0.4.7
 ```
@@ -260,6 +261,7 @@ opskit kind install --version v0.17.0
 opskit kubectl install --version v1.24.7
 opskit kind create --version v1.24.7 --workers 2 --dry-run
 opskit kind create --version v1.24.7 --workers 2 --ingress-version v1.8.4
+opskit kind ingress verify
 opskit kind status
 opskit kind logs
 opskit kind use
@@ -267,7 +269,7 @@ opskit kind unuse
 opskit kind delete --dry-run
 ```
 
-kind 使用配置中的名称，`--name` 可覆盖；已有同名集群不自动重建。模板映射宿主机 `0.0.0.0` 上的 80／443／30880，端口可配置。默认从 Nexus 下载 Ingress NGINX v1.8.4 的 Kind 清单，节点就绪后部署并等待 Controller 就绪。用 `--ingress=false` 跳过，或在 YAML 中配置版本和下载源。详见 [Kind Ingress 配置](docs/configuration.md#kind-ingress-入口端口)。
+kind 使用配置中的名称，`--name` 可覆盖；已有同名集群不自动重建。模板映射宿主机 `0.0.0.0` 上的 80／443／30880，端口可配置。默认从 Nexus 下载 Ingress NGINX v1.8.4 的 Kind 清单，节点就绪后部署并等待 Controller 就绪。创建时默认关闭冒烟测试。用 `--ingress-verify=true` 开启，或用 `opskit kind ingress verify` 验证已有集群的 HTTP／HTTPS 路由。用 `--ingress=false` 跳过 Ingress 安装。详见 [Kind Ingress 配置](docs/configuration.md#kind-ingress-入口端口)。
 
 ```sh
 opskit mirror containerd --kind kubesphere-341
@@ -420,7 +422,7 @@ v0.1.15 的组件独立下载、SSH 预检、状态查询、Calico 独立安装�
 
 ## 近期更新
 
-待发布变更包含 Kind 创建时通过 Nexus 清单部署 Ingress NGINX。
+待发布变更包含 Kind Ingress HTTP／HTTPS 验证，可单独运行或在创建时开启。独立安装 containerd 时，可按指定的上游发布标签解析 runc 和 CNI plugins 版本。
 
 当前代码包含 MinIO 签名版本清单、CI 发布作业、显式自更新，以及公共 PATH 程序权限统一为 `0755`；发布工具修复和真实 MinIO 同步状态见自更新指南，正式版本以下方实际 Release 为准。
 

@@ -267,7 +267,7 @@ func mergeClusterDefaults(c *fileConfig) error {
 		c.Install.CRITools = defaults.Install.CRITools
 	}
 	if c.Install.Containerd.DownloadBase == "" {
-		c.Install.Containerd = defaults.Install.Containerd
+		c.Install.Containerd.DownloadBase = defaults.Install.Containerd.DownloadBase
 	}
 	if c.Install.Runc.DownloadBase == "" {
 		c.Install.Runc = defaults.Install.Runc
