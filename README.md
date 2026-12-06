@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong>一个统一工具安装、Kubernetes 与高可用中间件部署、环境诊断、离线交付和备份的 Go 运维工具箱。</strong><br>
-  Go / Docker / containerd / kubectl · Kubernetes SSH / kubeadm / Calico / OpenEBS · kind / KubeSphere · MySQL / Redis / MinIO / etcd / S3
+  Go / Docker / containerd / kubectl · Kubernetes SSH / kubeadm / Calico / OpenEBS · kind / Ingress NGINX / KubeSphere · MySQL / Redis / MinIO / etcd / S3
 </p>
 
 <p align="center">
@@ -259,7 +259,7 @@ opskit cri-dockerd install --version v0.4.7
 opskit kind install --version v0.17.0
 opskit kubectl install --version v1.24.7
 opskit kind create --version v1.24.7 --workers 2 --dry-run
-opskit kind create --version v1.24.7 --workers 2
+opskit kind create --version v1.24.7 --workers 2 --ingress-version v1.8.4
 opskit kind status
 opskit kind logs
 opskit kind use
@@ -267,7 +267,7 @@ opskit kind unuse
 opskit kind delete --dry-run
 ```
 
-kind 使用配置中的名称，`--name` 可覆盖；已有同名集群不自动重建。模板映射宿主机 `0.0.0.0` 上的 80／443／30880，端口可配置，Ingress Controller 需另行部署。
+kind 使用配置中的名称，`--name` 可覆盖；已有同名集群不自动重建。模板映射宿主机 `0.0.0.0` 上的 80／443／30880，端口可配置。默认从 Nexus 下载 Ingress NGINX v1.8.4 的 Kind 清单，节点就绪后部署并等待 Controller 就绪。用 `--ingress=false` 跳过，或在 YAML 中配置版本和下载源。详见 [Kind Ingress 配置](docs/configuration.md#kind-ingress-入口端口)。
 
 ```sh
 opskit mirror containerd --kind kubesphere-341
@@ -401,6 +401,7 @@ v0.1.15 的组件独立下载、SSH 预检、状态查询、Calico 独立安装�
 - [x] 同组合的手动 kubeadm 初始化、Calico 独立安装及归属 / CIDR / 已有 CNI 保护
 - [x] OpenEBS 3.x Operator 单节点安装、Hostpath PVC 供给与重建 Pod 后的数据读回（[记录](docs/openebs.md#实际验证2026-10-24)）
 - [x] Vagrant 两节点 v1.24.7/containerd v1.7.28 部署与重跑、跨节点 DNS／Service／双向 Pod 通信和网络策略（[记录](docs/validation-2026-10-28.md)）
+- [ ] Kind Ingress NGINX 的真实集群 HTTP／HTTPS 连通性验收
 - [ ] 其他版本、架构与更大规模集群验收
 - [ ] Kubernetes 控制平面 HA、升级和集群删除能力
 - [x] MySQL／Redis／MinIO 的 Docker 节点故障、入口切换与完整停机后数据恢复验证（[记录](docs/middleware-validation-2026-10-28.md)）
@@ -418,6 +419,8 @@ v0.1.15 的组件独立下载、SSH 预检、状态查询、Calico 独立安装�
 长期方向见[设计文档](go-opskit-design.md)和[M0 技术设计基线](docs/m0-design-baseline.md)，设计内容不代表已实现功能。
 
 ## 近期更新
+
+待发布变更包含 Kind 创建时通过 Nexus 清单部署 Ingress NGINX。
 
 当前代码包含 MinIO 签名版本清单、CI 发布作业、显式自更新，以及公共 PATH 程序权限统一为 `0755`；发布工具修复和真实 MinIO 同步状态见自更新指南，正式版本以下方实际 Release 为准。
 

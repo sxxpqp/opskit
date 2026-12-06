@@ -36,17 +36,18 @@ type fileConfig struct {
 		KubeSphere string `yaml:"kubesphere"`
 	} `yaml:"-"`
 	Kind struct {
-		Version     string         `yaml:"version"`
-		Kubernetes  versionSetting `yaml:"kubernetes"`
-		KubeSphere  sphereSettings `yaml:"kubesphere"`
-		Name        string         `yaml:"name"`
-		Workers     *int           `yaml:"workers"`
-		Kubeconfig  string         `yaml:"kubeconfig"`
-		Binary      string         `yaml:"binary"`
-		ConsolePort int            `yaml:"console_port"`
-		HostIP      string         `yaml:"host_ip"`
-		HTTPPort    int            `yaml:"http_port"`
-		HTTPSPort   int            `yaml:"https_port"`
+		Version     string              `yaml:"version"`
+		Kubernetes  versionSetting      `yaml:"kubernetes"`
+		KubeSphere  sphereSettings      `yaml:"kubesphere"`
+		Ingress     kindIngressSettings `yaml:"ingress"`
+		Name        string              `yaml:"name"`
+		Workers     *int                `yaml:"workers"`
+		Kubeconfig  string              `yaml:"kubeconfig"`
+		Binary      string              `yaml:"binary"`
+		ConsolePort int                 `yaml:"console_port"`
+		HostIP      string              `yaml:"host_ip"`
+		HTTPPort    int                 `yaml:"http_port"`
+		HTTPSPort   int                 `yaml:"https_port"`
 	} `yaml:"kind"`
 	K8s        clusterSettings `yaml:"k8s"`
 	Kubeadm    kubeadmSettings `yaml:"-"`

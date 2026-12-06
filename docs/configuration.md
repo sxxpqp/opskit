@@ -288,7 +288,21 @@ opskit kind create --setup --host-ip 192.168.1.20
 
 `kind.http_port: 80`、`kind.https_port: 443` 分别映射到控制平面节点容器 80/443，绑定 `0.0.0.0`；CLI `--http-port` / `--https-port` 优先于 YAML。`kind.console_port` 默认 30880，映射 KubeSphere 节点端口 30880 并绑定 `0.0.0.0`，CLI 可用 `--console-port` 覆盖宿主机端口；已有集群需重建后生效。端口范围为 1～65535，三项不能重复；被其他服务占用时须更换宿主机端口。
 
-创建前用 `opskit kind create --dry-run` 检查生成的 extraPortMappings。控制平面设置 `ingress-ready=true`，Ingress Controller 需另行部署到此节点并监听节点 80/443（例如 hostPort/hostNetwork）；端口映射不自动安装 Controller 或创建 Ingress 对象。已核对 kind v0.17.0 配置类型支持这些字段。已有集群的 Docker 映射不会变更，新版 opskit 不会自动删除旧集群；需使用新集群名或自行安排重建。实际集群 Ingress 连通性尚未验收。
+`opskit kind create --dry-run` 展示 `extraPortMappings`、控制平面的 `kubeadmConfigPatches` 和 Ingress NGINX 清单地址。补丁通过 `InitConfiguration.nodeRegistration.kubeletExtraArgs.node-labels` 设置 `ingress-ready=true`。
+
+```yaml
+kind:
+  ingress:
+    enabled: true
+    version: v1.8.4
+    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-githubusercontent
+```
+
+用 `--ingress=false` 跳过部署，用 `--ingress-version` 或 `--ingress-download-base` 覆盖 YAML。可选的配套版本来自[上游兼容表](https://github.com/kubernetes/ingress-nginx#supported-versions)。Ingress NGINX v1.8.4 对应 Kubernetes 1.24～1.27，v1.9.6 对应 1.25～1.29。Ingress NGINX 已结束维护，此集成面向 Kind 测试集群。
+
+实际执行时，先从 Nexus 的 `raw-githubusercontent` 代理下载 `kubernetes/ingress-nginx/controller-<版本>/deploy/static/provider/kind/deploy.yaml`。节点就绪后使用该集群的 kubeconfig 和 context 执行 `kubectl apply -f -`，核对 Controller 镜像版本，并等待准入配置 Job 完成和 Controller Deployment 就绪。镜像由 Kind 节点按上游清单从 `registry.k8s.io` 拉取。应用的 Ingress 规则需要单独创建。
+
+下载失败时可修复下载源后重试创建。若集群已创建而部署失败，集群会保留。可用同一 kubeconfig 和 context 检查 `ingress-nginx` 命名空间，修复问题后对已映射端口且带有 `ingress-ready=true` 标签的集群重新应用同一个 Nexus 清单。现有集群的端口映射只能在创建时设置。
 
 下载源变量示例：`export KUBECTL_DOWNLOAD_BASE=https://nexus.ihome.sxxpqp.top:8443/repository/kubernetes-binaries`；用 `unset KUBECTL_DOWNLOAD_BASE` 取消覆盖。PowerShell 用 `$env:KUBECTL_DOWNLOAD_BASE = "..."`。已有配置若仍显式填写 dl.k8s.io 会继续使用该值，应按需修改配置或使用环境变量覆盖。Nexus 代理不保证在所有网络或任意版本可用；缺少目标文件时返回错误，不静默更换版本。
 

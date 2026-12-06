@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -99,6 +101,8 @@ func fakeWorkflowTool() {
 			if os.Getenv("OPSKIT_FAKE_KS_EXISTS") != "" {
 				fmt.Print("namespace/kubesphere-system")
 			}
+		case strings.Contains(args, "get deployment/ingress-nginx-controller"):
+			fmt.Print("registry.k8s.io/ingress-nginx/controller:v1.8.4@sha256:fixture")
 		case strings.Contains(args, "apply -f -"):
 			data, _ := io.ReadAll(os.Stdin)
 			p := filepath.Join(dir, "applied.yaml")
@@ -189,6 +193,18 @@ func TestCreateDryRunDefaultExecutionAndExisting(t *testing.T) {
 	dir := fakeTools(t)
 	config := filepath.Join(dir, "kube.config")
 	args := []string{"kind", "create", "--name", "test", "--version", "v1.24.7", "--workers", "2", "--kubeconfig", config}
+	const manifest = "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: ingress-nginx\n"
+	requests := make(chan string, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests <- r.URL.Path
+		fmt.Fprint(w, manifest)
+	}))
+	defer server.Close()
+	cfg := filepath.Join(dir, "opskit.yaml")
+	if err := os.WriteFile(cfg, []byte("schema_version: 1\nkind:\n  ingress:\n    download_base: "+server.URL+"/nexus\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	args = append(args, "--config", cfg)
 	code, err, text := workflowRun(t, append(args, "--dry-run")...)
 	if code != 0 || err != nil {
 		t.Fatal(code, err)
@@ -217,6 +233,29 @@ func TestCreateDryRunDefaultExecutionAndExisting(t *testing.T) {
 	}
 	if len(cluster["nodes"].([]any)) != 3 {
 		t.Fatal("wrong node count")
+	}
+	select {
+	case got := <-requests:
+		if got != "/nexus/kubernetes/ingress-nginx/controller-v1.8.4/deploy/static/provider/kind/deploy.yaml" {
+			t.Fatal(got)
+		}
+	default:
+		t.Fatal("未从 Nexus 下载 Ingress 清单")
+	}
+	applied, err := os.ReadFile(filepath.Join(dir, "applied.yaml"))
+	if err != nil || !strings.HasPrefix(string(applied), manifest) {
+		t.Fatal(string(applied), err)
+	}
+	record, err := os.ReadFile(filepath.Join(dir, "events"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := string(record)
+	ready := strings.Index(events, "wait --for=condition=Ready nodes")
+	apply := strings.Index(events, "--context kind-test --request-timeout=30s apply -f -")
+	rollout := strings.Index(events, "rollout status deployment/ingress-nginx-controller")
+	if ready < 0 || apply <= ready || rollout <= apply {
+		t.Fatal(events)
 	}
 	t.Setenv("OPSKIT_FAKE_EXISTING", "test\n")
 	code, err, _ = workflowRun(t, args...)

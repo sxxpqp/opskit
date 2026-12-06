@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/spf13/pflag"
@@ -23,15 +24,15 @@ func TestKindIngressPortMappings(t *testing.T) {
 		if err := applyClusterConfig(f, o, cfg); err != nil {
 			t.Fatal(err)
 		}
-		b, err := renderKind(*o)
+		b, err := renderKind(*o, true)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var cluster struct {
 			Nodes []struct {
-				Role   string            `yaml:"role"`
-				Labels map[string]string `yaml:"labels"`
-				Ports  []struct {
+				Role    string   `yaml:"role"`
+				Patches []string `yaml:"kubeadmConfigPatches"`
+				Ports   []struct {
 					Container int    `yaml:"containerPort"`
 					Host      int    `yaml:"hostPort"`
 					Listen    string `yaml:"listenAddress"`
@@ -42,7 +43,7 @@ func TestKindIngressPortMappings(t *testing.T) {
 		if err = yaml.Unmarshal(b, &cluster); err != nil {
 			t.Fatal(err)
 		}
-		if len(cluster.Nodes) != 3 || cluster.Nodes[0].Role != "control-plane" || cluster.Nodes[0].Labels["ingress-ready"] != "true" {
+		if len(cluster.Nodes) != 3 || cluster.Nodes[0].Role != "control-plane" || len(cluster.Nodes[0].Patches) != 1 || !strings.Contains(cluster.Nodes[0].Patches[0], "kind: InitConfiguration\nnodeRegistration:\n  kubeletExtraArgs:\n    node-labels: \"ingress-ready=true\"") {
 			t.Fatal(string(b))
 		}
 		expected := map[int]int{80: 80, 443: 443, 30880: 30880}
@@ -79,5 +80,27 @@ func TestKindIngressRejectsInvalidPorts(t *testing.T) {
 		if err := applyClusterConfig(f, o, fileConfig{}); err == nil {
 			t.Fatalf("accepted invalid or conflicting ports %v", args)
 		}
+	}
+}
+
+func TestKindIngressCreateVersionAndOptOut(t *testing.T) {
+	t.Chdir(t.TempDir())
+	base := []string{"kind", "create", "--dry-run"}
+	code, err, _ := workflowRun(t, append(base, "--version", "v1.24.7", "--ingress-version", "v1.9.6")...)
+	if code != 2 || err == nil || !strings.Contains(err.Error(), "适配 Kubernetes") {
+		t.Fatal(code, err)
+	}
+	code, err, output := workflowRun(t, append(base, "--version", "v1.29.0", "--host-ip", "192.168.1.20", "--ingress-version", "v1.9.6", "--ingress-download-base", "https://nexus.example/repository/raw/")...)
+	if code != 0 || err != nil || !strings.Contains(output, "https://nexus.example/repository/raw/kubernetes/ingress-nginx/controller-v1.9.6/deploy/static/provider/kind/deploy.yaml") {
+		t.Fatal(code, err, output)
+	}
+	for _, expected := range []string{"kind: InitConfiguration", "kind: ClusterConfiguration", "apiServerAddress: 192.168.1.20"} {
+		if !strings.Contains(output, expected) {
+			t.Fatal(output)
+		}
+	}
+	code, err, output = workflowRun(t, append(base, "--version", "v1.31.0", "--ingress=false")...)
+	if code != 0 || err != nil || strings.Contains(output, "deploy.yaml") || strings.Contains(output, "kubeadmConfigPatches") {
+		t.Fatal(code, err, output)
 	}
 }

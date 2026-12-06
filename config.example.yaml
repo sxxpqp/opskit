@@ -200,9 +200,12 @@ kind:
   binary: ""
   console_port: 30880  # KubeSphere 控制台，监听 0.0.0.0
   # Ingress 宿主机端口 → 控制平面节点 80/443，监听所有 IPv4 网卡；仅创建集群时生效。
-  # Controller 需单独部署到 ingress-ready=true 节点并监听节点 80/443。
   http_port: 80
   https_port: 443
+  ingress:
+    enabled: true  # kind create --ingress=false 跳过 Controller 安装
+    version: v1.8.4  # --ingress-version；适配默认 Kubernetes v1.24.7
+    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-githubusercontent  # --ingress-download-base
 
 # 镜像代理统一使用 opskit-mirror；容器清单保持上游 image。
 # k8s create 也直接读取此处：Docker 用 docker/docker_insecure_registries，containerd 用 containerd。

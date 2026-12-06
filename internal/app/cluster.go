@@ -189,14 +189,20 @@ func configuredKindBinary(c fileConfig, binary string) string {
 func (o clusterOptions) kubeArgs(args ...string) []string {
 	return append([]string{"--kubeconfig", o.kubeconfig, "--context", "kind-" + o.name, "--request-timeout=30s"}, args...)
 }
-func renderKind(o clusterOptions) ([]byte, error) {
+func renderKind(o clusterOptions, installIngress bool) ([]byte, error) {
 	ports := []any{
 		map[string]any{"containerPort": 80, "hostPort": o.httpPort, "listenAddress": "0.0.0.0", "protocol": "TCP"},
 		map[string]any{"containerPort": 443, "hostPort": o.httpsPort, "listenAddress": "0.0.0.0", "protocol": "TCP"},
 		map[string]any{"containerPort": 30880, "hostPort": o.port, "listenAddress": "0.0.0.0", "protocol": "TCP"},
 	}
-	control := map[string]any{"role": "control-plane", "image": "kindest/node:" + o.nodeVersion, "labels": map[string]string{"ingress-ready": "true"}, "extraPortMappings": ports}
-	nodes := []any{control}
+	controlPlane := map[string]any{"role": "control-plane", "image": "kindest/node:" + o.nodeVersion, "extraPortMappings": ports}
+	var patches []string
+	if installIngress {
+		patches = append(patches, kindIngressNodePatch)
+	} else {
+		controlPlane["labels"] = map[string]string{"ingress-ready": "true"}
+	}
+	nodes := []any{controlPlane}
 
 	for i := 0; i < o.workers; i++ {
 		nodes = append(nodes, map[string]any{"role": "worker", "image": "kindest/node:" + o.nodeVersion})
@@ -216,7 +222,10 @@ func renderKind(o clusterOptions) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		control["kubeadmConfigPatches"] = []string{string(patch)}
+		patches = append(patches, string(patch))
+	}
+	if len(patches) != 0 {
+		controlPlane["kubeadmConfigPatches"] = patches
 	}
 	return yaml.Marshal(config)
 }
@@ -226,14 +235,24 @@ func newKindCommand(parent context.Context, action string, out, diag io.Writer) 
 	path := f.String("config", defaultConfigPath, "统一配置文件")
 	o := clusterFlags(f)
 	var dryRun, setup bool
+	var ingressEnabled bool
+	var ingressVersion, ingressDownloadBase string
 	if action == "delete" {
 		f.BoolVar(&dryRun, "dry-run", false, "仅预览删除，不执行")
 	}
 	if action == "create" {
 		cmd.Example = "  opskit kind create --setup --host-ip 192.168.1.20"
-		f.BoolVar(&dryRun, "dry-run", false, "仅预览集群配置，不安装工具或创建集群")
+		f.BoolVar(&dryRun, "dry-run", false, "预览集群和 Ingress 配置，不下载、安装工具或创建集群")
 		f.BoolVar(&setup, "setup", false, "安装缺失的 kind 和 kubectl，并配置节点 containerd 镜像源")
 		f.StringVar(&o.hostIP, "host-ip", "", "API Server 监听的宿主机 IPv4，并加入证书 SAN")
+		var defaults fileConfig
+		if err := yamlClusterDefaults(&defaults); err != nil {
+			return nil, err
+		}
+		ingress := defaults.Kind.Ingress
+		f.BoolVar(&ingressEnabled, "ingress", ingress.Enabled == nil || *ingress.Enabled, "创建后部署 Ingress NGINX，可用 --ingress=false 跳过，对应 kind.ingress.enabled")
+		f.StringVar(&ingressVersion, "ingress-version", ingress.Version, "Ingress NGINX 完整版本，对应 kind.ingress.version")
+		f.StringVar(&ingressDownloadBase, "ingress-download-base", ingress.DownloadBase, "Ingress 清单下载源根地址，对应 kind.ingress.download_base")
 	}
 	logDir := f.String("directory", "", "导出诊断日志的目录")
 	timeout := f.Duration("timeout", 10*time.Minute, "任务超时")
@@ -253,12 +272,27 @@ func newKindCommand(parent context.Context, action string, out, diag io.Writer) 
 		switch action {
 		case "create":
 			setConfigFlag(f, "host-ip", c.Kind.HostIP)
-			config, err := renderKind(*o)
+			if c.Kind.Ingress.Enabled != nil {
+				setConfigFlag(f, "ingress", strconv.FormatBool(*c.Kind.Ingress.Enabled))
+			}
+			setConfigFlag(f, "ingress-version", c.Kind.Ingress.Version)
+			setConfigFlag(f, "ingress-download-base", c.Kind.Ingress.DownloadBase)
+			var ingressSource string
+			if ingressEnabled {
+				ingressSource, err = kindIngressSource(o.nodeVersion, ingressVersion, ingressDownloadBase)
+				if err != nil {
+					return 2, err
+				}
+			}
+			config, err := renderKind(*o, ingressEnabled)
 			if err != nil {
 				return 1, err
 			}
 			fmt.Fprintf(out, "kind create: %s; Kubernetes %s; workers=%d; kubeconfig=%s\n", o.name, o.nodeVersion, o.workers, o.kubeconfig)
-			fmt.Fprintf(out, "Ingress 端口: 0.0.0.0:%d → control-plane:80，0.0.0.0:%d → control-plane:443；需单独部署 Ingress Controller。\n", o.httpPort, o.httpsPort)
+			fmt.Fprintf(out, "Ingress 端口: 0.0.0.0:%d → control-plane:80，0.0.0.0:%d → control-plane:443\n", o.httpPort, o.httpsPort)
+			if ingressEnabled {
+				fmt.Fprintf(out, "Ingress NGINX %s 清单: %s\n", ingressVersion, ingressSource)
+			}
 			fmt.Fprintf(out, "KS 控制台端口: 0.0.0.0:%d → control-plane:30880\n", o.port)
 			if dryRun {
 				if _, err = out.Write(config); err != nil {
@@ -322,6 +356,15 @@ func newKindCommand(parent context.Context, action string, out, diag io.Writer) 
 					return 1, fmt.Errorf("集群 %s 已存在，保留现有拓扑；请使用 kind status", name)
 				}
 			}
+			var manifest bytes.Buffer
+			if ingressEnabled {
+				if err = download(ctx, ingressSource, &manifest); err != nil {
+					return 1, fmt.Errorf("下载 Ingress NGINX %s 清单: %w", ingressVersion, err)
+				}
+				if len(bytes.TrimSpace(manifest.Bytes())) == 0 {
+					return 1, fmt.Errorf("Ingress NGINX %s 清单为空: %s", ingressVersion, ingressSource)
+				}
+			}
 			if err = os.MkdirAll(filepath.Dir(o.kubeconfig), 0700); err != nil {
 				return 1, err
 			}
@@ -333,7 +376,15 @@ func newKindCommand(parent context.Context, action string, out, diag io.Writer) 
 					return 1, fmt.Errorf("集群已创建，配置镜像源失败，可用 opskit mirror containerd --kind %s 重试：%w", o.name, err)
 				}
 			}
-			return 0, commandRun(ctx, nil, out, diag, kubectl, o.kubeArgs("wait", "--for=condition=Ready", "nodes", "--all", "--timeout=180s")...)
+			if err = commandRun(ctx, nil, out, diag, kubectl, o.kubeArgs("wait", "--for=condition=Ready", "nodes", "--all", "--timeout=180s")...); err != nil {
+				return 1, err
+			}
+			if ingressEnabled {
+				if err = installKindIngress(ctx, kubectl, *o, manifest.Bytes(), ingressVersion, out, diag); err != nil {
+					return 1, fmt.Errorf("集群 %s 已创建，Ingress NGINX %s 安装失败: %w", o.name, ingressVersion, err)
+				}
+			}
+			return 0, nil
 		case "status":
 			for _, a := range [][]string{{"get", "nodes", "-o", "wide"}, {"get", "pods", "-A"}, {"get", "sc"}, {"get", "pvc", "-A"}} {
 				if err = commandRun(ctx, nil, out, diag, "kubectl", o.kubeArgs(a...)...); err != nil {
