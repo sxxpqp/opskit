@@ -47,8 +47,9 @@ func kubeBlocksArtifactFile(ctx context.Context, a kubeBlocksArtifact, local, do
 
 // Initial installation only. No upgrade, deletion, CRD adoption or ownership takeover.
 func installKubeBlocks(ctx context.Context, kube func(...string) ([]byte, error), c kubeBlocksSettings, downloads, chart, crds, addon, kubeconfig, clusterContext string, out, diag io.Writer) error {
-	if _, err := commandOutput(ctx, nil, "helm", "version", "--short"); err != nil {
-		return fmt.Errorf("需要 Helm 3.10+ 和 kubectl: %w", err)
+	version, err := commandOutput(ctx, nil, "helm", "version", "--short")
+	if err != nil {
+		return fmt.Errorf("需要 Helm 3.10+ 或 Helm 4，以及 kubectl: %w", err)
 	}
 	raw, err := kube("get", "crd", "-o", "json")
 	if err != nil {
@@ -70,7 +71,12 @@ func installKubeBlocks(ctx context.Context, kube func(...string) ([]byte, error)
 		base = append(base, "--kubeconfig", kubeconfig)
 	}
 	base = append(base, "--kube-context", clusterContext)
-	releases, err := commandOutput(ctx, nil, "helm", append(append([]string{}, base...), "list", "--all-namespaces", "--all", "--output", "json")...)
+	listArgs := append(append([]string{}, base...), "list", "--all-namespaces", "--output", "json")
+	// Helm 3 needs --all for failed/pending history; Helm 4 lists all statuses by default.
+	if strings.HasPrefix(strings.TrimSpace(string(version)), "v3.") {
+		listArgs = append(listArgs, "--all")
+	}
+	releases, err := commandOutput(ctx, nil, "helm", listArgs...)
 	if err != nil {
 		return err
 	}

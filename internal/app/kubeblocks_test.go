@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -27,6 +28,7 @@ func TestKubeBlocksProtectionAndOwnership(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		c.StorageClass = "original-storage"
 		raw, err := renderKubeBlocks(c)
 		if err != nil {
 			t.Fatal(err)
@@ -39,6 +41,9 @@ func TestKubeBlocksProtectionAndOwnership(t *testing.T) {
 			t.Fatal(err)
 		}
 		actual, _ := json.Marshal(obj)
+		if storage, err := kubeBlocksStoredStorageClass(actual, engine); err != nil || storage != c.StorageClass {
+			t.Fatal(engine, storage, err)
+		}
 		if err = kubeBlocksOwned(actual, raw); err != nil {
 			t.Fatal(err)
 		}
@@ -86,5 +91,89 @@ func TestKubeBlocksCRDValidation(t *testing.T) {
 		if err := validateKubeBlocksCRDs(f); err == nil {
 			t.Fatal("accepted unrelated or incomplete manifest")
 		}
+	}
+}
+
+func TestKubeBlocksDefaultStorageClassAndOfflineRender(t *testing.T) {
+	kube := func(args ...string) ([]byte, error) {
+		if strings.Join(args, " ") != "get storageclasses -o json" {
+			t.Fatal(args)
+		}
+		return []byte(`{"items":[
+			{"metadata":{"name":"old","creationTimestamp":"2026-01-01T00:00:00Z","annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}},
+			{"metadata":{"name":"newer","creationTimestamp":"2026-03-01T00:00:00Z","annotations":{"storageclass.beta.kubernetes.io/is-default-class":"true"}}},
+			{"metadata":{"name":"nondefault","creationTimestamp":"2026-04-01T00:00:00Z"}}
+		]}`), nil
+	}
+	if got, err := defaultKubeBlocksStorageClass(kube); got != "newer" || err != nil {
+		t.Fatal(got, err)
+	}
+	if _, err := defaultKubeBlocksStorageClass(func(...string) ([]byte, error) { return []byte(`{"items":[]}`), nil }); err == nil || !strings.Contains(err.Error(), "--storage-class") {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	code, err, out := workflowRun(t, "kubeblocks", "render")
+	if code != 0 || err != nil || strings.Contains(out, "storageClassName") {
+		t.Fatal(code, err, out)
+	}
+	cfg := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(cfg, []byte("schema_version: 1\nkubeblocks:\n  storage_class: yaml-class\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	code, err, out = workflowRun(t, "kubeblocks", "render", "--config", cfg, "--storage-class", "manual-class")
+	if code != 0 || err != nil || !strings.Contains(out, "storageClassName: manual-class") || strings.Contains(out, "yaml-class") {
+		t.Fatal(code, err, out)
+	}
+}
+
+func TestKubeBlocksInstallChecksAllReleasesWithHelm3And4(t *testing.T) {
+	t.Chdir(t.TempDir())
+	dir := fakeTools(t)
+	suffix := ""
+	if runtime.GOOS == "windows" {
+		suffix = ".exe"
+	}
+	kubectl, err := os.ReadFile(filepath.Join(dir, "kubectl"+suffix))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "helm"+suffix), kubectl, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []string{"v3.18.6", "v4.0.0"} {
+		t.Run(version, func(t *testing.T) {
+			t.Setenv("OPSKIT_FAKE_HELM_VERSION", version)
+			code, err, out := workflowRun(t, "kubeblocks", "install", "--context", "target")
+			if code == 0 || err == nil || !strings.Contains(err.Error(), "已有 KubeBlocks Helm Release") {
+				t.Fatal(code, err, out)
+			}
+		})
+	}
+}
+
+func TestKubeBlocksCreatesMissingNamespaceAfterStorageChecks(t *testing.T) {
+	t.Chdir(t.TempDir())
+	dir := fakeTools(t)
+	t.Setenv("OPSKIT_FAKE_KUBEBLOCKS_DEPLOY", "1")
+	cfg := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(cfg, []byte("schema_version: 1\nkubeblocks:\n  allow_colocation: true\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	code, err, out := workflowRun(t, "kubeblocks", "deploy", "--config", cfg, "--context", "target")
+	if code == 0 || err == nil || !strings.Contains(err.Error(), "fixture stopped at server dry-run") {
+		t.Fatal(code, err, out)
+	}
+	record, err := os.ReadFile(filepath.Join(dir, "events"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := strings.Index(string(record), "get storageclass local-path")
+	create := strings.Index(string(record), "create namespace middleware")
+	if check < 0 || create <= check {
+		t.Fatal(string(record))
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "kubeblocks.yaml"))
+	if err != nil || !strings.Contains(string(raw), "storageClassName: local-path") {
+		t.Fatal(err, string(raw))
 	}
 }

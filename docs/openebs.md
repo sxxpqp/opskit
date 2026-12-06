@@ -25,6 +25,19 @@ opskit openebs install --kubeconfig /etc/kubernetes/admin.conf
 
 `--timeout` 默认 15 分钟，下载、预检、安装和就绪等待共享总期限。默认等待 CRD Established 和清单内全部 Deployment、DaemonSet rollout；`--wait=false` 仅提交，不表示存储可用。`--dry-run` 不下载、不连接集群、不改变配置。
 
+## 卸载
+
+在目标集群执行 `opskit openebs uninstall --dry-run` 预览，确认后去掉 `--dry-run`。两个命令都复用安装时的清单配置和摘要。安装使用过自定义清单时，通过 `--manifest` 或 `openebs.manifest` 选择同一份文件。
+
+```sh
+opskit openebs uninstall --kubeconfig /etc/kubernetes/admin.conf --dry-run
+opskit openebs uninstall --kubeconfig /etc/kubernetes/admin.conf
+```
+
+预览会连接集群进行只读检查，未指定本地清单时也会读取或下载缓存中的清单。命令定位清单内由 `kubectl apply` 管理的资源，发现 Helm 归属或不匹配的应用记录时停止。任何仍使用 OpenEBS 的 PVC、PV 或 BlockDeviceClaim 都会阻止卸载。请先备份或迁移现有业务卷，并在卸载期间停止创建新的 OpenEBS PVC。若 OpenEBS 原本是默认 StorageClass，请确认后续 PVC 的目标存储类。
+
+卸载移除清单中的工作负载、RBAC、两项 NDM CRD 和存储类，保留 `openebs` 命名空间及节点数据目录。遇到不完整卸载时可用同一份清单重试，已经删除的对象会跳过。该命令用于 3.x Operator YAML 安装；Helm 安装按[对应版本的卸载指南](https://openebs.io/docs/main/user-guides/uninstall)处理。
+
 ## 为 KubeSphere 3.x 准备存储
 
 在新集群上先安装 OpenEBS 并设置默认类，再预检、安装 KubeSphere；以下 kubeconfig 必须指向同一集群：

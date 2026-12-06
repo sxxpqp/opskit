@@ -239,3 +239,69 @@ func TestOpenEBSConfigPrecedenceAndHelp(t *testing.T) {
 		t.Fatal("help read config or external tools", code, err, text)
 	}
 }
+
+func TestOpenEBSUninstallProtectsStorageAndOnlyDeletesManifestObjects(t *testing.T) {
+	t.Chdir(t.TempDir())
+	dir := fakeTools(t)
+	manifest := filepath.Join(dir, "operator.yaml")
+	if err := os.WriteFile(manifest, []byte(openEBSTestManifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"openebs", "uninstall", "--manifest", manifest, "--context", "openebs-target", "--kubeconfig", "explicit.conf"}
+	for _, tc := range []struct {
+		name, mode, fixture, response, blocked string
+		dry, deletes                           bool
+	}{
+		{name: "custom class in use", fixture: "PVCS", response: `{"items":[{"metadata":{"namespace":"app","name":"data"},"spec":{"storageClassName":"custom-local"}}]}`, blocked: "app/data"},
+		{name: "retained PV after storage class removal", fixture: "PVS", response: `{"items":[{"metadata":{"name":"retained","annotations":{"pv.kubernetes.io/provisioned-by":"openebs.io/local"}},"spec":{"storageClassName":"missing"}}]}`, blocked: "retained"},
+		{name: "existing device claim", fixture: "CLAIMS", response: `{"items":[{"metadata":{"namespace":"openebs","name":"claimed-disk"}}]}`, blocked: "claimed-disk"},
+		{name: "invalid inventory fails closed", fixture: "PVCS", response: `{}`, blocked: "persistentvolumeclaims"},
+		{name: "reject Helm ownership", mode: "helm", blocked: "安装记录"},
+		{name: "preview", dry: true},
+		{name: "uninstall", deletes: true},
+		{name: "retry after completed uninstall", mode: "absent"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mode := tc.mode
+			if mode == "" {
+				mode = "installed"
+			}
+			t.Setenv("OPSKIT_FAKE_OPENEBS_UNINSTALL", mode)
+			if tc.fixture != "" {
+				t.Setenv("OPSKIT_FAKE_OPENEBS_"+tc.fixture, tc.response)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "events"), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			run := append([]string{}, args...)
+			if tc.dry {
+				run = append(run, "--dry-run")
+			}
+			code, err, out := workflowRun(t, run...)
+			if tc.blocked != "" {
+				if code == 0 || err == nil || !strings.Contains(err.Error(), tc.blocked) {
+					t.Fatal(code, err, out)
+				}
+			} else if code != 0 || err != nil {
+				t.Fatal(code, err, out)
+			}
+			events, err := os.ReadFile(filepath.Join(dir, "events"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			log := string(events)
+			if strings.Contains(log, " delete ") != tc.deletes || strings.Contains(log, "delete namespace") || strings.Contains(log, "delete persistentvolume") {
+				t.Fatal(log)
+			}
+			if !strings.Contains(log, "--kubeconfig explicit.conf --context openebs-target") {
+				t.Fatal(log)
+			}
+			if tc.deletes && (!strings.Contains(log, "delete deployment/openebs-localpv-provisioner") || !strings.Contains(log, "delete customresourcedefinition/blockdeviceclaims.openebs.io")) {
+				t.Fatal(log)
+			}
+			if tc.dry && !strings.Contains(out, "deployment/openebs-localpv-provisioner") {
+				t.Fatal(out)
+			}
+		})
+	}
+}

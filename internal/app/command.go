@@ -96,7 +96,7 @@ func newRootCommand(ctx context.Context, out, diag io.Writer, version string) (*
 	root.AddCommand(update)
 	groups := map[string]*cobra.Command{}
 	for _, item := range []struct{ name, short string }{
-		{"openebs", "通过 Operator 安装 OpenEBS"},
+		{"openebs", "安装或卸载 OpenEBS 3.x Operator"},
 		{"backup", "校验本地备份及按保留策略清理"},
 		{"bundle", "组件、镜像及系统包离线归档"},
 		{"middleware", "部署与检查高可用中间件"},
@@ -154,7 +154,8 @@ func newRootCommand(ctx context.Context, out, diag io.Writer, version string) (*
 		{"k8s", "通过 SSH 只读检查部署目标", func() (*cobra.Command, error) { return newK8sCheckCommand(ctx, out) }},
 		{"k8s", "只读查看节点 Ready 与系统 Pod", func() (*cobra.Command, error) { return newK8sStatusCommand(ctx, out) }},
 		{"calico", "在 kubeadm 集群独立安装 Calico", func() (*cobra.Command, error) { return newCalicoInstallCommand(ctx, out, diag) }},
-		{"openebs", "通过固定 Operator 清单安装 NDM 和 Local PV", func() (*cobra.Command, error) { return newOpenEBSInstallCommand(ctx, out, diag) }},
+		{"openebs", "通过固定 Operator 清单安装 NDM 和 Local PV", func() (*cobra.Command, error) { return newOpenEBSCommand(ctx, "install", out, diag) }},
+		{"openebs", "检查存储依赖并卸载 Operator 组件", func() (*cobra.Command, error) { return newOpenEBSCommand(ctx, "uninstall", out, diag) }},
 		{"kubectl", "安装指定版本 kubectl", func() (*cobra.Command, error) { return newKubectlInstallCommand(ctx, out, diag) }},
 		{"kind", "安装指定版本 kind", func() (*cobra.Command, error) { return newKindInstallCommand(ctx, out, diag) }},
 		{"kubesphere", "安装 KubeSphere 并等待服务就绪", func() (*cobra.Command, error) { return newKubeSphereCommand(ctx, out, diag) }},

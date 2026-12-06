@@ -6,7 +6,7 @@ Kubernetes 路线参考 linux 项目的 KubeBlocks v1 资源，提供 MySQL 半�
 
 ## 首次安装
 
-准备 Kubernetes、可访问目标集群的 kubectl 和 Helm 3.10+。默认下载固定 KubeBlocks 1.0.2、CRD 和 MinIO 1.0.2 addon；URL 与 SHA-256 全部来自 `config.example.yaml` 的 `kubeblocks`，支持在自己的 YAML 覆盖代理源。MySQL/Redis addon 由 Operator Chart 注册；MinIO 单独安装，不能假定主 Chart 已包含它。
+准备 Kubernetes、可访问目标集群的 kubectl，以及 Helm 3.10+ 或 Helm 4。默认下载固定 KubeBlocks 1.0.2、CRD 和 MinIO 1.0.2 addon；URL 与 SHA-256 全部来自 `config.example.yaml` 的 `kubeblocks`，支持在自己的 YAML 覆盖代理源。MySQL/Redis addon 由 Operator Chart 注册；MinIO 单独安装，不能假定主 Chart 已包含它。
 
 ```sh
 opskit kubeblocks install --config ./config/config.yaml --dry-run
@@ -21,7 +21,9 @@ opskit kubeblocks install --chart ./kubeblocks-1.0.2.tgz --crds ./kubeblocks_crd
 
 ## 业务集群
 
-业务 namespace 和 StorageClass 必须已存在；部署器只创建 Cluster，不修改共享 namespace、默认存储类或卷回收策略。
+`deploy` 在存储、组件定义和节点检查通过后创建缺失的业务 namespace。StorageClass 优先使用 `--storage-class`，其次使用 `kubeblocks.storage_class`，留空时选择 Kubernetes 默认类。多个默认类时选择最近创建的类。没有默认类时需显式指定已有类。部署器不会修改默认存储类或卷回收策略。
+
+首次部署会把选定的 StorageClass 写入 Cluster。未显式指定类时，重试和 `status` 会沿用已有 Cluster 的类。`render` 保持离线，留空时省略 `storageClassName`。已经生成过的配置若仍写了 `storage_class: openebs-hostpath`，删除该字段或设成 `""` 即可使用默认类，也可用 `--storage-class <名称>` 指定其他类。
 
 ```yaml
 schema_version: 1
@@ -29,15 +31,15 @@ kubeblocks:
   name: orders
   namespace: middleware
   engine: mysql
-  storage_class: your-storage-class
+  # storage_class: local-path  # 省略时使用集群默认；填写则使用指定类
   storage_size: 20Gi
   allow_colocation: false
 ```
 
 ```sh
-kubectl create namespace middleware
 opskit kubeblocks render --config ./ha.yaml
 opskit kubeblocks deploy --config ./ha.yaml --kubeconfig /path/to/kubeconfig
+# 可选覆盖：opskit kubeblocks deploy --config ./ha.yaml --storage-class local-path
 opskit kubeblocks status --config ./ha.yaml --kubeconfig /path/to/kubeconfig
 ```
 

@@ -24,8 +24,8 @@ const commandHelpTemplate = `用法: {{if .HasAvailableSubCommands}}{{.CommandPa
 var commandGroupHelp = map[string]string{
 	"kubeblocks": `用法: opskit kubeblocks install|render|deploy|status [参数]
 固定版 KubeBlocks Operator 与 MySQL/Redis/MinIO addon；下载源和摘要统一在 kubeblocks。
-install 仅首次安装，拒绝接管已有 CRD；需要 kubectl 和 Helm 3.10+。
-deploy 创建保护删除的 Cluster，要求 namespace 与显式 StorageClass 已存在，不自动升级或扩缩容。
+install 仅首次安装，拒绝接管已有 CRD；需要 kubectl 和 Helm 3.10+ 或 Helm 4。
+deploy 预检后创建缺失的业务 namespace；StorageClass 可显式指定，留空使用集群默认值。
 默认 required 反亲和；实验环境可显式 allow_colocation，但不代表主机故障隔离。
 Operator 生成 Secret，命令不输出凭据；status 检查控制器/Pod/PVC，业务验收另行执行。
 示例: opskit kubeblocks deploy --engine redis --dry-run`,
@@ -36,7 +36,7 @@ driver=docker 用于单宿主机容器故障验证；driver=ssh 分发到不同 
 deploy 默认执行，--dry-run 不读取秘密或连接节点；render 只生成 Docker 资料。
 recover 仅用于 MySQL 完整停机，检查所有成员/GTID，不使用 force。
 示例: opskit middleware deploy --engine redis --dry-run`,
-	"openebs": `用法: opskit openebs install [参数]
+	"openebs": `用法: opskit openebs <install|uninstall> [参数]
 通过官方 3.x Operator YAML 安装 NDM 和 Local PV，固定 openebs namespace。
 为 KubeSphere v3.4.1 准备存储时，首次安装加 --set-default，之后执行 kubesphere install。
 清单下载地址与摘要读取 install.openebs；共享 install.download_dir 的下载缓存。
@@ -45,7 +45,8 @@ recover 仅用于 MySQL 完整停机，检查所有成员/GTID，不使用 force
 默认等待 CRD 和工作负载就绪，--wait=false 仅提交；--dry-run 不下载或连接集群。
 拒绝覆盖已有同名资源；--set-default 显式设置 openebs-hostpath，存在其他默认类时拒绝。
 不安装复制存储引擎，不格式化或分配裸盘；Local PV 不提供跨节点副本。
-示例: opskit openebs install --kubeconfig /etc/kubernetes/admin.conf --dry-run`,
+uninstall 使用同一清单，检查 PVC、PV 和块设备声明；其 --dry-run 会连接集群进行只读预检。
+示例: opskit openebs uninstall --kubeconfig /etc/kubernetes/admin.conf --dry-run`,
 	"go": `用法: opskit go install [参数]
 安装完整 Go SDK，校验 SHA-256、实际版本并将 SDK 的 bin 加入 PATH。
 go/gofmt 使用实体文件并设置 0755；--install-dir 指定完整 SDK，已移除 --link-dir。

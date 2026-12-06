@@ -95,8 +95,8 @@ func (c kubeBlocksSettings) validate() error {
 	if c.Engine != "mysql" && c.Engine != "redis" && c.Engine != "minio" {
 		return errors.New("kubeblocks.engine 必须是 mysql/redis/minio")
 	}
-	if c.StorageClass == "" || c.StorageSize == "" {
-		return errors.New("必须显式配置 kubeblocks.storage_class 和 storage_size")
+	if c.StorageSize == "" {
+		return errors.New("必须配置 kubeblocks.storage_size")
 	}
 	e := c.component()
 	if e.ComponentDef == "" || e.Version == "" {
@@ -112,9 +112,13 @@ func (c kubeBlocksSettings) validate() error {
 }
 func renderKubeBlocks(c kubeBlocksSettings) ([]byte, error) {
 	e := c.component()
+	volumeSpec := map[string]any{"accessModes": []string{"ReadWriteOnce"}, "resources": map[string]any{"requests": map[string]string{"storage": c.StorageSize}}}
+	if c.StorageClass != "" {
+		volumeSpec["storageClassName"] = c.StorageClass
+	}
 	component := map[string]any{"name": c.Engine, "componentDef": e.ComponentDef, "serviceVersion": e.Version, "replicas": c.replicas(), "disableExporter": true,
 		"resources":            map[string]any{"requests": map[string]string{"cpu": e.CPU, "memory": e.Memory}, "limits": map[string]string{"cpu": e.LimitCPU, "memory": e.LimitMemory}},
-		"volumeClaimTemplates": []any{map[string]any{"name": "data", "spec": map[string]any{"storageClassName": c.StorageClass, "accessModes": []string{"ReadWriteOnce"}, "resources": map[string]any{"requests": map[string]string{"storage": c.StorageSize}}}}}}
+		"volumeClaimTemplates": []any{map[string]any{"name": "data", "spec": volumeSpec}}}
 	term := map[string]any{"topologyKey": "kubernetes.io/hostname", "labelSelector": map[string]any{"matchLabels": map[string]string{"app.kubernetes.io/instance": c.clusterName()}}}
 	anti := map[string]any{"requiredDuringSchedulingIgnoredDuringExecution": []any{term}}
 	if c.AllowColocation {
@@ -145,6 +149,10 @@ func newKubeBlocksCommand(parent context.Context, action string, out, diag io.Wr
 	dry := f.Bool("dry-run", false, "本地检查与预览，不联网或写集群")
 	timeout := f.Duration("timeout", 20*time.Minute, "操作总超时")
 	var chart, crds, addon *string
+	var storageClass string
+	if action != "install" {
+		f.StringVar(&storageClass, "storage-class", "", "指定 StorageClass；新集群省略时使用 Kubernetes 默认类")
+	}
 	if action == "install" {
 		chart = f.String("chart", "", "本地固定版 Operator Chart，仍校验配置摘要")
 		crds = f.String("crds", "", "本地固定版 CRD 清单，仍校验摘要")
@@ -165,14 +173,17 @@ func newKubeBlocksCommand(parent context.Context, action string, out, diag io.Wr
 		if *engine != "" {
 			c.Engine = *engine
 		}
+		if f.Changed("storage-class") {
+			c.StorageClass = storageClass
+		}
 		if err = c.validate(); err != nil {
 			return 2, err
 		}
-		raw, err := renderKubeBlocks(c)
-		if err != nil {
-			return 2, err
-		}
 		if action == "render" {
+			raw, err := renderKubeBlocks(c)
+			if err != nil {
+				return 2, err
+			}
 			_, err = out.Write(raw)
 			return 0, err
 		}
@@ -187,7 +198,11 @@ func newKubeBlocksCommand(parent context.Context, action string, out, diag io.Wr
 			}
 		}
 		if *dry {
-			fmt.Fprintf(out, "KubeBlocks %s: engine=%s cluster=%s namespace=%s storage=%s nodes>=%d allow_colocation=%t\n", action, c.Engine, c.clusterName(), c.Namespace, c.StorageClass, c.replicas(), c.AllowColocation)
+			storage := c.StorageClass
+			if storage == "" {
+				storage = "集群默认"
+			}
+			fmt.Fprintf(out, "KubeBlocks %s: engine=%s cluster=%s namespace=%s storage=%s nodes>=%d allow_colocation=%t\n", action, c.Engine, c.clusterName(), c.Namespace, storage, c.replicas(), c.AllowColocation)
 			return 0, nil
 		}
 		ctx, cancel := context.WithTimeout(parent, *timeout)
@@ -217,19 +232,62 @@ func newKubeBlocksCommand(parent context.Context, action string, out, diag io.Wr
 		if action == "status" {
 			return taskError(ctx, kubeBlocksHealthy(kube, c, out))
 		}
-		if err = preflightKubeBlocks(kube, c); err != nil {
-			return 1, err
-		}
-		previous, err := kube("get", "clusters.apps.kubeblocks.io", c.clusterName(), "-n", c.Namespace, "--ignore-not-found", "-o", "json")
+		namespaceArgs := []string{"get", "namespace", c.Namespace, "--ignore-not-found", "-o", "name"}
+		namespace, err := kube(namespaceArgs...)
 		if err != nil {
 			return 1, err
 		}
-		if len(bytes.TrimSpace(previous)) > 0 {
+		namespaceExists := len(bytes.TrimSpace(namespace)) != 0
+		var previous []byte
+		if namespaceExists {
+			previous, err = kube("get", "clusters.apps.kubeblocks.io", c.clusterName(), "-n", c.Namespace, "--ignore-not-found", "-o", "json")
+			if err != nil {
+				return 1, err
+			}
+		}
+		exists := len(bytes.TrimSpace(previous)) != 0
+		if exists {
+			var kind struct {
+				Kind  string
+				Items []json.RawMessage
+			}
+			if err := json.Unmarshal(previous, &kind); err != nil {
+				return 1, err
+			}
+			exists = kind.Kind != "List" || kind.Items == nil || len(kind.Items) > 0
+		}
+		if c.StorageClass == "" {
+			if exists {
+				c.StorageClass, err = kubeBlocksStoredStorageClass(previous, c.Engine)
+			} else {
+				c.StorageClass, err = defaultKubeBlocksStorageClass(kube)
+			}
+			if err != nil {
+				return 1, err
+			}
+		}
+		if err = preflightKubeBlocks(kube, c); err != nil {
+			return 1, err
+		}
+		raw, err := renderKubeBlocks(c)
+		if err != nil {
+			return 2, err
+		}
+		if exists {
 			if err = kubeBlocksOwned(previous, raw); err != nil {
 				return 1, err
 			}
 			fmt.Fprintln(out, "已有匹配归属与配置，继续等待；不修改 Cluster 或凭据。")
 		} else {
+			if !namespaceExists {
+				if _, err = kube("create", "namespace", c.Namespace); err != nil {
+					present, lookupErr := kube(namespaceArgs...)
+					if lookupErr != nil || len(bytes.TrimSpace(present)) == 0 {
+						return 1, err
+					}
+				}
+			}
+			fmt.Fprintln(out, "KubeBlocks StorageClass:", c.StorageClass)
 			if err = kubeBlocksCreate(kube, raw, true); err != nil {
 				return 1, err
 			}
@@ -331,10 +389,13 @@ func kubeBlocksContains(actual, desired any) bool {
 }
 
 func preflightKubeBlocks(kube func(...string) ([]byte, error), c kubeBlocksSettings) error {
-	for _, args := range [][]string{{"get", "namespace", c.Namespace}, {"get", "storageclass", c.StorageClass}, {"get", "componentdefinitions.apps.kubeblocks.io", c.component().ComponentDef}} {
-		if _, err := kube(args...); err != nil {
+	if c.StorageClass != "" {
+		if _, err := kube("get", "storageclass", c.StorageClass); err != nil {
 			return err
 		}
+	}
+	if _, err := kube("get", "componentdefinitions.apps.kubeblocks.io", c.component().ComponentDef); err != nil {
+		return err
 	}
 	raw, err := kube("get", "nodes", "-o", "json")
 	if err != nil {
@@ -383,6 +444,12 @@ func kubeBlocksHealthy(kube func(...string) ([]byte, error), c kubeBlocksSetting
 	raw, err := kube("get", "clusters.apps.kubeblocks.io", c.clusterName(), "-n", c.Namespace, "-o", "json")
 	if err != nil {
 		return err
+	}
+	if c.StorageClass == "" {
+		c.StorageClass, err = kubeBlocksStoredStorageClass(raw, c.Engine)
+		if err != nil {
+			return err
+		}
 	}
 	desired, err := renderKubeBlocks(c)
 	if err != nil {

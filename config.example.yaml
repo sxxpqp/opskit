@@ -24,7 +24,7 @@ openebs:
 # URL 仅用于安装文件；容器镜像源仍统一由 mirrors 管理。
 install:
   openebs:
-    # 官方 3.x Operator 固定提交；安装 NDM、Local PV，不包含 cStor/Jiva/Mayastor。
+    # 官方 3.x Operator 固定提交；安装与卸载共用，覆盖 NDM 和 Local PV。
     operator_url: https://nexus.ihome.sxxpqp.top:8443/repository/raw-githubusercontent/openebs/charts/4143c90d07948b84024a7a00c790ce1449e244e1/openebs-operator.yaml
     # 默认直接用 Nexus；CLI/环境变量换主源后仍可回退到这里。重复地址只请求一次；[] 禁用备用。
     fallback_urls:
@@ -72,10 +72,10 @@ install:
 # Kubernetes 中间件；需已有 Kubernetes、kubectl、Helm 3.10+ 和持久化存储。
 kubeblocks:
   name: opskit-ha
-  namespace: middleware  # 先创建业务 namespace；不使用 default/kube-system/Operator namespace
+  namespace: middleware  # deploy 预检通过后创建缺失的业务 namespace
   operator_namespace: kb-system
   engine: redis  # mysql / redis / minio
-  storage_class: openebs-hostpath  # 必须显式选择；Local PV 不提供跨节点卷副本
+  # storage_class: local-path  # 省略时使用 Kubernetes 默认 StorageClass；填写则使用指定类
   storage_size: 10Gi
   allow_colocation: false  # 仅实验可设 true；默认每实例独占一个调度节点（MySQL 3、Redis 6、MinIO 4）
   crds:

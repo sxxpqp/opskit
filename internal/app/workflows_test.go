@@ -70,7 +70,45 @@ func fakeWorkflowTool() {
 			fmt.Print("/etc/containerd/opskit-backup.fixture\n")
 		}
 	}
+	if name == "helm" {
+		version := os.Getenv("OPSKIT_FAKE_HELM_VERSION")
+		switch {
+		case args == "version --short":
+			fmt.Println(version)
+		case strings.Contains(args, "list --all-namespaces"):
+			if strings.Contains(" "+args+" ", " --all ") != strings.HasPrefix(version, "v3.") {
+				fmt.Fprintln(os.Stderr, "unexpected Helm list flags")
+				os.Exit(1)
+			}
+			fmt.Print(`[{"name":"kubeblocks","chart":"kubeblocks-1.0.2","status":"failed"}]`)
+		}
+	}
+
 	if name == "kubectl" {
+		if os.Getenv("OPSKIT_FAKE_HELM_VERSION") != "" && strings.Contains(args, "get crd -o json") {
+			fmt.Print(`{"items":[]}`)
+			os.Exit(0)
+		}
+		if os.Getenv("OPSKIT_FAKE_KUBEBLOCKS_DEPLOY") == "1" {
+			switch {
+			case strings.Contains(args, "get storageclasses -o json"):
+				fmt.Print(`{"items":[{"metadata":{"name":"local-path","annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}]}`)
+			case strings.Contains(args, "get nodes -o json"):
+				fmt.Print(`{"items":[{"metadata":{"labels":{"kubernetes.io/os":"linux"}},"status":{"conditions":[{"type":"Ready","status":"True"}]}}]}`)
+			case strings.Contains(args, "create --save-config=false -f "):
+				for i, arg := range os.Args[:len(os.Args)-1] {
+					if arg == "-f" {
+						raw, _ := os.ReadFile(os.Args[i+1])
+						_ = os.WriteFile(filepath.Join(dir, "kubeblocks.yaml"), raw, 0600)
+						break
+					}
+				}
+				fmt.Fprintln(os.Stderr, "fixture stopped at server dry-run")
+				os.Exit(1)
+			}
+			os.Exit(0)
+		}
+
 		switch {
 		case strings.HasSuffix(args, "version -o json"):
 			fmt.Printf(`{"serverVersion":{"gitVersion":%q}}`, envOr("OPSKIT_FAKE_K8S", "v1.24.7"))
@@ -94,6 +132,27 @@ func fakeWorkflowTool() {
 			fmt.Print(`{"status":{"core":{"status":"enabled"}}}`)
 		case strings.Contains(args, "get nodes -o json"):
 			fmt.Printf(`{"items":[{"metadata":{"name":"node1"},"status":{"nodeInfo":{"kubeletVersion":%q},"conditions":[{"type":"Ready","status":%q}]}}]}`, envOr("OPSKIT_FAKE_K8S", "v1.24.7"), envOr("OPSKIT_FAKE_NODE_READY", "True"))
+		case strings.Contains(args, "get storageclasses") && os.Getenv("OPSKIT_FAKE_OPENEBS_UNINSTALL") != "":
+			fmt.Print(`{"items":[{"metadata":{"name":"custom-local"},"provisioner":"openebs.io/local"}]}`)
+		case strings.Contains(args, "get persistentvolumeclaims"):
+			fmt.Print(envOr("OPSKIT_FAKE_OPENEBS_PVCS", `{"items":[]}`))
+		case strings.Contains(args, "get persistentvolumes"):
+			fmt.Print(envOr("OPSKIT_FAKE_OPENEBS_PVS", `{"items":[]}`))
+		case strings.Contains(args, "get blockdeviceclaims.openebs.io"):
+			fmt.Print(envOr("OPSKIT_FAKE_OPENEBS_CLAIMS", `{"items":[]}`))
+		case strings.Contains(args, "get deployment/openebs-localpv-provisioner") && strings.Contains(args, "-o json"):
+			switch os.Getenv("OPSKIT_FAKE_OPENEBS_UNINSTALL") {
+			case "absent":
+				fmt.Print(`{"kind":"List","items":[]}`)
+			case "helm":
+				fmt.Print(`{"metadata":{"name":"openebs-localpv-provisioner","namespace":"openebs","annotations":{"meta.helm.sh/release-name":"other-release"}}}`)
+			default:
+				fmt.Print(`{"metadata":{"name":"openebs-localpv-provisioner","namespace":"openebs","annotations":{"kubectl.kubernetes.io/last-applied-configuration":"{\"apiVersion\":\"apps/v1\",\"kind\":\"Deployment\",\"metadata\":{\"name\":\"openebs-localpv-provisioner\",\"namespace\":\"openebs\"}}"}}}`)
+			}
+		case strings.Contains(args, "get customresourcedefinition/blockdeviceclaims.openebs.io") && strings.Contains(args, "-o json"):
+			if os.Getenv("OPSKIT_FAKE_OPENEBS_UNINSTALL") != "absent" {
+				fmt.Print(`{"metadata":{"name":"blockdeviceclaims.openebs.io","annotations":{"kubectl.kubernetes.io/last-applied-configuration":"{\"apiVersion\":\"apiextensions.k8s.io/v1\",\"kind\":\"CustomResourceDefinition\",\"metadata\":{\"name\":\"blockdeviceclaims.openebs.io\"}}"}}}`)
+			}
 		case strings.Contains(args, "get storageclasses"):
 			fmt.Print(`{"items":[{"metadata":{"name":"openebs-hostpath","annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}]}`)
 		case strings.Contains(args, "auth can-i"):

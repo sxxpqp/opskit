@@ -53,7 +53,7 @@ opskit 将工具安装、Kubernetes 部署、镜像源设置、健康检查和�
 | 高可用中间件 | MySQL 三节点 InnoDB Cluster + Router、Redis 三主三从、MinIO 四节点 + HAProxy；Docker 容器验证或 SSH 多主机编排，MySQL 显式完整停机恢复 |
 | KubeBlocks 中间件 | 固定版 Operator 与 MySQL/Redis/MinIO 定义；持久化 Cluster 渲染、创建和状态检查，默认强制节点分散与保护删除 |
 | 离线归档 | bundle 导出／导入／校验已下载组件，可附带用户准备的镜像归档和系统包；逐文件 SHA-256、缺失与损坏检查 |
-| OpenEBS 存储 | 通过固定官方 3.x Operator YAML 安装 NDM 和 Local PV，校验摘要、保护已有资源、可显式设置默认 StorageClass |
+| OpenEBS 存储 | 通过固定官方 3.x Operator YAML 安装 NDM 和 Local PV，支持带存储依赖检查的卸载，可显式设置默认 StorageClass |
 | 组件版本配套 | 按 Kubernetes 次版本选择固定运行时组合，支持显式覆盖与兼容校验 |
 | 工具安装 | Go SDK、kubectl、kind，指定版本、下载校验与命令入口配置 |
 | 容器运行时 | Docker 脚本／二进制、containerd + runc + CNI plugins、cri-dockerd |
@@ -201,9 +201,12 @@ Linux 同架构管理机可分发当前 opskit；macOS／Windows 或异构管理
 ```sh
 opskit openebs install --kubeconfig /etc/kubernetes/admin.conf --dry-run
 opskit openebs install --kubeconfig /etc/kubernetes/admin.conf
+opskit openebs uninstall --kubeconfig /etc/kubernetes/admin.conf --dry-run
 ```
 
 仅用于首次安装。固定官方 3.x Operator 清单，安装 NDM 和 Local PV Hostpath／Device；默认不修改默认存储类，首次安装可加 `--set-default` 显式设置 `openebs-hostpath`，有其他默认类时拒绝。不部署 cStor／Jiva／Mayastor，不自动使用裸盘。通过 `install.openebs.operator_url` 与 `sha256` 配置下载，复用统一下载缓存；支持 `--manifest` 本地清单。默认等待 CRD 与工作负载就绪。Local PV 是节点本地存储，不提供跨节点副本。此入口不使用 Helm，也不代表 OpenEBS 4.x 的 Helm 安装方式。步骤与验证方法见[OpenEBS 指南](docs/openebs.md)。
+
+`opskit openebs uninstall` 使用安装时的 Operator 清单。检查全局 PVC、PV 和 BlockDeviceClaim，通过后移除该清单的已应用组件，保留命名空间和节点数据目录。确认预览后去掉 `--dry-run` 执行。详见[卸载与存储检查](docs/openebs.md#卸载)。
 
 ### 只下载组件与手动 kubeadm 部署
 
@@ -289,7 +292,7 @@ kind、kubectl 校验成功后将实体文件移入 PATH 命令目录（Linux ro
 
 新增 `opskit middleware render/deploy/status/recover`，参考 linux 项目的 Docker／裸机集群方案，使用统一 `middleware` YAML 配置。`docker` 模式在单 Engine 内验证进程故障，`ssh` 模式分发到不同 Linux 主机；本轮实际 Docker 故障和恢复结果见[验收记录](docs/middleware-validation-2026-10-28.md)。镜像、各组件密码环境变量和多主机示例见[使用指南](docs/middleware.md)。
 
-Kubernetes 路线提供 `opskit kubeblocks install/render/deploy/status`：首次安装固定版 Operator 和三类组件定义，创建保护删除、持久化和默认强制反亲和的集群。需要已有 namespace、StorageClass、kubectl 和 Helm，连接方式、配置与实验限制见[KubeBlocks 指南](docs/kubeblocks.md)。两条路线均不复制 linux 项目的生产凭据。
+Kubernetes 路线提供 `opskit kubeblocks install/render/deploy/status`：首次安装固定版 Operator 和三类组件定义，创建保护删除、持久化和默认强制反亲和的集群。部署会在预检通过后创建缺失的 namespace，StorageClass 可显式指定或使用集群默认。安装支持 Helm 3 和 Helm 4。连接方式、配置与实验限制见[KubeBlocks 指南](docs/kubeblocks.md)。两条路线均不复制 linux 项目的生产凭据。
 
 ```sh
 opskit middleware render --engine mysql --directory ./data/mysql-ha
@@ -421,6 +424,8 @@ v0.1.15 的组件独立下载、SSH 预检、状态查询、Calico 独立安装�
 长期方向见[设计文档](go-opskit-design.md)和[M0 技术设计基线](docs/m0-design-baseline.md)，设计内容不代表已实现功能。
 
 ## 近期更新
+
+待发布变更新增 OpenEBS 3.x Operator 卸载命令，支持只读预览和存储依赖检查。KubeBlocks 部署支持默认 StorageClass 和自动创建业务 namespace，安装兼容 Helm 4。
 
 待发布变更包含 Kind Ingress HTTP／HTTPS 验证，可单独运行或在创建时开启。独立安装 containerd 时，可按指定的上游发布标签解析 runc 和 CNI plugins 版本。
 

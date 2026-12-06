@@ -34,28 +34,40 @@ type openEBSResource struct {
 	VolumeBindingMode string `yaml:"volumeBindingMode"`
 }
 
-func newOpenEBSInstallCommand(parent context.Context, out, diag io.Writer) (*cobra.Command, error) {
+func newOpenEBSCommand(parent context.Context, action string, out, diag io.Writer) (*cobra.Command, error) {
 	var defaults fileConfig
 	if err := yamlClusterDefaults(&defaults); err != nil {
 		return nil, err
 	}
-	cmd := &cobra.Command{Use: "install", Long: `通过官方 3.x Operator YAML 安装 NDM 和 Local PV，不使用 Helm。
+	uninstall := action == "uninstall"
+	cmd := &cobra.Command{Use: action, Long: `通过官方 3.x Operator YAML 安装 NDM 和 Local PV，不使用 Helm。
 固定 openebs namespace；不安装 cStor、Jiva、Mayastor，不格式化或自动分配裸盘。
 仅用于首次安装，拒绝覆盖已有同名资源；默认不修改默认 StorageClass。
 --set-default 显式设置 openebs-hostpath；存在其他默认类时拒绝。
 下载失败或单源超时后使用 install.openebs.fallback_urls；摘要不匹配立即停止。
 --dry-run 仅检查本地配置和本地清单，不连接集群、不下载。`}
+	if uninstall {
+		cmd.Long = `卸载由 OpenEBS 3.x Operator YAML 创建的 NDM 和 Local PV 组件。
+复用安装清单和 SHA-256 校验。发现 OpenEBS PVC、PV 或 BlockDeviceClaim 时拒绝卸载。
+仅移除清单列出的已应用资源，保留 openebs 命名空间和节点数据目录。
+--dry-run 执行只读预检并列出资源，不删除。`
+	}
 	f := cmd.Flags()
 	config := f.String("config", defaultConfigPath, "统一 YAML 配置")
 	manifest := f.String("manifest", "", "本地 Operator YAML；默认 openebs.manifest，不改写")
 	source := f.String("operator-url", defaults.Install.OpenEBS.OperatorURL, "Operator YAML 地址；OPENEBS_OPERATOR_URL / install.openebs.operator_url")
 	checksum := f.String("sha256", defaults.Install.OpenEBS.SHA256, "下载清单 SHA-256；install.openebs.sha256，下载时必填")
-	setDefault := f.Bool("set-default", false, "将 openebs-hostpath 设为默认；openebs.set_default")
 	kubeconfig := f.String("kubeconfig", "", "kubeconfig 路径；默认遵循 kubectl")
 	clusterContext := f.String("context", "", "Kubernetes context；默认固定 current-context")
-	wait := f.Bool("wait", true, "等待 CRD、Deployment 和 DaemonSet 就绪")
-	dry := f.Bool("dry-run", false, "仅预览，不下载、不连接集群")
-	timeout := f.Duration("timeout", 15*time.Minute, "下载、预检、安装与等待共用的总超时")
+	var setDefault, wait, dry bool
+	if uninstall {
+		f.BoolVar(&dry, "dry-run", false, "读取清单和集群状态，只预览卸载")
+	} else {
+		f.BoolVar(&setDefault, "set-default", false, "将 openebs-hostpath 设为默认；openebs.set_default")
+		f.BoolVar(&wait, "wait", true, "等待 CRD、Deployment 和 DaemonSet 就绪")
+		f.BoolVar(&dry, "dry-run", false, "仅预览，不下载、不连接集群")
+	}
+	timeout := f.Duration("timeout", 15*time.Minute, "下载、预检与执行共用的总超时")
 	bindCommand(cmd, func() (int, error) {
 		if f.NArg() != 0 || *timeout <= 0 {
 			return 2, errors.New("参数或 timeout 无效")
@@ -93,13 +105,17 @@ func newOpenEBSInstallCommand(parent context.Context, out, diag io.Writer) (*cob
 		if err != nil {
 			return 2, err
 		}
-		fmt.Fprintf(out, "OpenEBS 3.x Operator；namespace=openebs；默认存储类=%t；等待就绪=%t\n", *setDefault, *wait)
+		if uninstall {
+			fmt.Fprintln(out, "OpenEBS 3.x Operator 卸载；namespace=openebs")
+		} else {
+			fmt.Fprintf(out, "OpenEBS 3.x Operator；namespace=openebs；默认存储类=%t；等待就绪=%t\n", setDefault, wait)
+		}
 		if *manifest != "" {
 			fmt.Fprintln(out, "本地清单:", *manifest)
 		} else {
 			fmt.Fprintln(out, "清单下载地址:", *source)
 		}
-		if *dry {
+		if dry && !uninstall {
 			return 0, nil
 		}
 		ctx, cancel := context.WithTimeout(parent, *timeout)
@@ -125,7 +141,13 @@ func newOpenEBSInstallCommand(parent context.Context, out, diag io.Writer) (*cob
 		if err != nil {
 			return 3, err
 		}
-		if err := preflightOpenEBS(kube, resources, *setDefault); err != nil {
+		if uninstall {
+			if err := uninstallOpenEBS(kube, resources, dry, out); err != nil {
+				return taskError(ctx, err)
+			}
+			return 0, nil
+		}
+		if err := preflightOpenEBS(kube, resources, setDefault); err != nil {
 			return 1, err
 		}
 		file, err := os.CreateTemp("", "opskit-openebs-*.yaml")
@@ -143,12 +165,12 @@ func newOpenEBSInstallCommand(parent context.Context, out, diag io.Writer) (*cob
 		if err != nil {
 			return taskError(ctx, err)
 		}
-		if *wait {
+		if wait {
 			if err := waitOpenEBS(ctx, kube, resources, out); err != nil {
 				return taskError(ctx, err)
 			}
 		}
-		if *setDefault {
+		if setDefault {
 			if err := checkOpenEBSDefault(kube); err != nil {
 				return 1, err
 			}
@@ -157,7 +179,7 @@ func newOpenEBSInstallCommand(parent context.Context, out, diag io.Writer) (*cob
 				return taskError(ctx, err)
 			}
 		}
-		if *wait {
+		if wait {
 			fmt.Fprintln(out, "OpenEBS Operator 与 Local PV 工作负载已就绪；StorageClass: openebs-hostpath（节点本地存储）。")
 		} else {
 			fmt.Fprintln(out, "OpenEBS Operator 清单已提交；未等待就绪。")
