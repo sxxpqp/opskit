@@ -292,7 +292,7 @@ kind、kubectl 校验成功后将实体文件移入 PATH 命令目录（Linux ro
 
 新增 `opskit middleware render/deploy/status/recover`，参考 linux 项目的 Docker／裸机集群方案，使用统一 `middleware` YAML 配置。`docker` 模式在单 Engine 内验证进程故障，`ssh` 模式分发到不同 Linux 主机；本轮实际 Docker 故障和恢复结果见[验收记录](docs/middleware-validation-2026-10-28.md)。镜像、各组件密码环境变量和多主机示例见[使用指南](docs/middleware.md)。
 
-Kubernetes 路线提供 `opskit kubeblocks install/render/deploy/status`：首次安装固定版 Operator 和三类组件定义，创建保护删除、持久化和默认强制反亲和的集群。部署会在预检通过后创建缺失的 namespace，StorageClass 可显式指定或使用集群默认。安装支持 Helm 3 和 Helm 4。连接方式、配置与实验限制见[KubeBlocks 指南](docs/kubeblocks.md)。两条路线均不复制 linux 项目的生产凭据。
+Kubernetes 路线提供 `opskit kubeblocks install/render/deploy/status`：首次安装从 Nexus 下载固定版 Operator 和 addon 文件，创建保护删除、持久化和默认强制反亲和的集群。部署会在预检通过后创建缺失的 namespace，StorageClass 可显式指定或使用集群默认。安装支持 Helm 3 和 Helm 4。连接方式、配置与实验限制见[KubeBlocks 指南](docs/kubeblocks.md)。两条路线均不复制 linux 项目的生产凭据。
 
 ```sh
 opskit middleware render --engine mysql --directory ./data/mysql-ha
@@ -425,7 +425,7 @@ v0.1.15 的组件独立下载、SSH 预检、状态查询、Calico 独立安装�
 
 ## 近期更新
 
-待发布变更新增 OpenEBS 3.x Operator 卸载命令，支持只读预览和存储依赖检查。KubeBlocks 部署支持默认 StorageClass 和自动创建业务 namespace，安装兼容 Helm 4。
+待发布变更新增 OpenEBS 3.x Operator 卸载命令，支持只读预览和存储依赖检查。KubeBlocks 部署支持默认 StorageClass 和自动创建业务 namespace，安装兼容 Helm 4。KubeBlocks 安装文件默认通过 Nexus 下载。
 
 待发布变更包含 Kind Ingress HTTP／HTTPS 验证，可单独运行或在创建时开启。独立安装 containerd 时，可按指定的上游发布标签解析 runc 和 CNI plugins 版本。
 

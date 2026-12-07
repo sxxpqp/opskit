@@ -6,7 +6,7 @@ Kubernetes 路线参考 linux 项目的 KubeBlocks v1 资源，提供 MySQL 半�
 
 ## 首次安装
 
-准备 Kubernetes、可访问目标集群的 kubectl，以及 Helm 3.10+ 或 Helm 4。默认下载固定 KubeBlocks 1.0.2、CRD 和 MinIO 1.0.2 addon；URL 与 SHA-256 全部来自 `config.example.yaml` 的 `kubeblocks`，支持在自己的 YAML 覆盖代理源。MySQL/Redis addon 由 Operator Chart 注册；MinIO 单独安装，不能假定主 Chart 已包含它。
+准备 Kubernetes、可访问目标集群的 kubectl，以及 Helm 3.10+ 或 Helm 4。默认通过 Nexus 的 `raw-github` 仓库下载固定 KubeBlocks 1.0.2 Chart、CRD 和 MinIO 1.0.2 addon。URL 与 SHA-256 来自 `config.example.yaml` 的 `kubeblocks`；已有配置中的显式 URL 继续优先。若仍配置 GitHub 直连，可改用模板的 `kubeblocks.chart.url`、`kubeblocks.crds.url` 和 `kubeblocks.minio_addon.url`，摘要保持一致。安装预览会列出三个文件的来源。MySQL/Redis addon 由 Operator Chart 注册；MinIO 单独安装，不能假定主 Chart 已包含它。
 
 ```sh
 opskit kubeblocks install --config ./config/config.yaml --dry-run

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,6 +25,11 @@ func kubeBlocksArtifactFile(ctx context.Context, a kubeBlocksArtifact, local, do
 		var b bytes.Buffer
 		err = downloadRetained(ctx, a.URL, &b, downloads, "kubeblocks", name)
 		raw = b.Bytes()
+		var requestErr *url.Error
+		if errors.As(err, &requestErr) {
+			// GitHub Release redirects may carry short-lived signed query parameters.
+			err = fmt.Errorf("下载 KubeBlocks %s: %w", name, requestErr.Err)
+		}
 	}
 	if err != nil {
 		return "", func() {}, err

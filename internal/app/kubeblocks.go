@@ -198,6 +198,19 @@ func newKubeBlocksCommand(parent context.Context, action string, out, diag io.Wr
 			}
 		}
 		if *dry {
+			if action == "install" {
+				for _, asset := range []struct{ name, local, url string }{
+					{"Operator Chart", *chart, c.Chart.URL},
+					{"CRD", *crds, c.CRDs.URL},
+					{"MinIO addon", *addon, c.MinIOAddon.URL},
+				} {
+					source := asset.url
+					if asset.local != "" {
+						source = asset.local
+					}
+					fmt.Fprintf(out, "KubeBlocks %s 来源: %s\n", asset.name, source)
+				}
+			}
 			storage := c.StorageClass
 			if storage == "" {
 				storage = "集群默认"

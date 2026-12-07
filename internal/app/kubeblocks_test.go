@@ -1,8 +1,11 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -19,6 +22,17 @@ func TestKubeBlocksPreviewOffline(t *testing.T) {
 		code, err, output := workflowRun(t, "kubeblocks", action, "--dry-run")
 		if code != 0 || err != nil || !strings.Contains(output, "allow_colocation=false") {
 			t.Fatal(code, err, output)
+		}
+		if action == "install" {
+			for _, asset := range []string{"kubeblocks-1.0.2.tgz", "kubeblocks_crds.yaml", "minio-1.0.2.tgz"} {
+				found := false
+				for _, line := range strings.Split(output, "\n") {
+					found = found || (strings.Contains(line, "/repository/raw-github/") && strings.HasSuffix(line, "/"+asset))
+				}
+				if !found {
+					t.Fatalf("missing configured Nexus source for %s: %s", asset, output)
+				}
+			}
 		}
 	}
 }
@@ -175,5 +189,16 @@ func TestKubeBlocksCreatesMissingNamespaceAfterStorageChecks(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(dir, "kubeblocks.yaml"))
 	if err != nil || !strings.Contains(string(raw), "storageClassName: local-path") {
 		t.Fatal(err, string(raw))
+	}
+}
+
+func TestKubeBlocksDownloadHidesSignedRedirect(t *testing.T) {
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://127.0.0.1:0/operator.tgz?sig=secret-fixture", http.StatusFound)
+	}))
+	defer source.Close()
+	_, _, err := kubeBlocksArtifactFile(context.Background(), kubeBlocksArtifact{URL: source.URL}, "", t.TempDir(), "operator.tgz")
+	if err == nil || strings.Contains(err.Error(), "secret-fixture") || !strings.Contains(err.Error(), "operator.tgz") {
+		t.Fatal(err)
 	}
 }

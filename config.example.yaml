@@ -79,13 +79,13 @@ kubeblocks:
   storage_size: 10Gi
   allow_colocation: false  # 仅实验可设 true；默认每实例独占一个调度节点（MySQL 3、Redis 6、MinIO 4）
   crds:
-    url: https://github.com/apecloud/kubeblocks/releases/download/v1.0.2/kubeblocks_crds.yaml
+    url: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/apecloud/kubeblocks/releases/download/v1.0.2/kubeblocks_crds.yaml
     sha256: 95dab292d5e9c55547bae1eeddbc7ac66e9e823b36b9026f62860ef0be354885
   chart:
-    url: https://github.com/apecloud/helm-charts/releases/download/kubeblocks-1.0.2/kubeblocks-1.0.2.tgz
+    url: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/apecloud/helm-charts/releases/download/kubeblocks-1.0.2/kubeblocks-1.0.2.tgz
     sha256: c57e67cf832f6d771c98d090c94987ac1fbccb1143ff181fa14e9c35cf0b468e
   minio_addon:
-    url: https://github.com/apecloud/helm-charts/releases/download/minio-1.0.2/minio-1.0.2.tgz
+    url: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/apecloud/helm-charts/releases/download/minio-1.0.2/minio-1.0.2.tgz
     sha256: bc6b97b448b8b3fb49ce3f8cef7b8660bef1e3f5d085e01464d3e1c1cdd513ae
   mysql: {component_def: mysql-8.0-1.0.2, version: "8.0.33", cpu: 500m, memory: 1Gi, limit_cpu: "2", limit_memory: 2Gi}
   redis: {component_def: redis-cluster-7-1.0.2, version: "7.2.4", cpu: 100m, memory: 256Mi, limit_cpu: "1", limit_memory: 512Mi}
