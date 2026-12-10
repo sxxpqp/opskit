@@ -99,6 +99,14 @@ init 初始化单控制平面；join 加入工作节点。均拒绝覆盖已有�
   opskit kubectl install --version v1.24.7
   opskit kubectl install --dry-run
 使用 opskit kubectl install -h 或 --help 查看完整参数。`,
+	"cilium": `用法: opskit cilium install 或 opskit cilium enable ingress|gateway
+install 使用 Nexus Helm Chart 首次安装 Cilium 和 Hubble，要求目标集群已关闭默认 CNI 和 kube-proxy。
+enable 保留 Helm Release 的现有值并启用入口；gateway 同时安装 Gateway API 标准 CRD。
+使用 --kubeconfig 或 --context 指定目标，--dry-run 预览。`,
+	"helm": `用法: opskit helm install [参数]
+安装 Helm CLI。默认版本读取 install.helm.version，使用 --version 覆盖。
+下载源优先级: --helm-download-base > HELM_DOWNLOAD_BASE > install.helm.download_base > 模板默认值。
+使用 opskit helm install --dry-run 预览，或使用 --help 查看完整参数。`,
 	"kind": `用法: opskit kind <命令> [参数]
 install 发现缺少 kubectl 或 Docker 时会提示安装命令；创建集群前请完成配套工具安装。
 

@@ -17,6 +17,7 @@ type binaryInstallOptions struct {
 	kindOptions
 	tool, binary, source, checksumSuffix string
 	verify                               func(context.Context, string, string) error
+	unpack                               func([]byte) ([]byte, error)
 }
 
 func installVerifiedBinary(ctx context.Context, o binaryInstallOptions, out io.Writer) error {
@@ -82,6 +83,19 @@ func installVerifiedBinary(ctx context.Context, o binaryInstallOptions, out io.W
 	}
 	if hex.EncodeToString(hash.Sum(nil)) != hex.EncodeToString(expected) {
 		return errors.New("SHA256 校验失败，未安装，原文件保持不变")
+	}
+	if o.unpack != nil {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		binary, err := o.unpack(data)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(file, binary, 0755); err != nil {
+			return err
+		}
 	}
 	if err := o.verify(ctx, file, o.version); err != nil {
 		return err

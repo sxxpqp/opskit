@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong>一个统一工具安装、Kubernetes 与高可用中间件部署、环境诊断、离线交付和备份的 Go 运维工具箱。</strong><br>
-  Go / Docker / containerd / kubectl · Kubernetes SSH / kubeadm / Calico / OpenEBS · kind / Ingress NGINX / KubeSphere · MySQL / Redis / MinIO / etcd / S3
+  Go / Docker / containerd / kubectl · Kubernetes SSH / kubeadm / Calico / OpenEBS · kind / Ingress NGINX / KubeSphere / Argo CD · MySQL / Redis / MinIO / etcd / S3
 </p>
 
 <p align="center">
@@ -19,6 +19,7 @@
   <a href="#kubernetes-集群部署">Kubernetes 部署</a> ·
   <a href="docs/manual-kubeadm.md">组件下载与手动部署</a> ·
   <a href="docs/openebs.md">OpenEBS Operator</a> ·
+  <a href="docs/configuration.md#argo-cd">Argo CD</a> ·
   <a href="#工具与运行时安装">工具安装</a> ·
   <a href="docs/self-update.md">自更新与 MinIO 发布</a> ·
   <a href="#镜像源与下载">镜像源</a> ·
@@ -54,9 +55,11 @@ opskit 将工具安装、Kubernetes 部署、镜像源设置、健康检查和�
 | KubeBlocks 中间件 | 固定版 Operator 与 MySQL/Redis/MinIO 定义；持久化 Cluster 渲染、创建和状态检查，默认强制节点分散与保护删除 |
 | 离线归档 | bundle 导出／导入／校验已下载组件，可附带用户准备的镜像归档和系统包；逐文件 SHA-256、缺失与损坏检查 |
 | OpenEBS 存储 | 通过固定官方 3.x Operator YAML 安装 NDM 和 Local PV，支持带存储依赖检查的卸载，可显式设置默认 StorageClass |
+| Argo CD | 为现有 Kubernetes 1.28～1.31 集群安装 v2.14.21 非 HA 清单，支持本地清单、配置下载地址和安装预览 |
 | 组件版本配套 | 按 Kubernetes 次版本选择固定运行时组合，支持显式覆盖与兼容校验 |
-| 工具安装 | Go SDK、kubectl、kind，指定版本、下载校验与命令入口配置 |
+| 工具安装 | Go SDK、kubectl、kind、Helm，指定版本、下载校验与命令入口配置 |
 | 容器运行时 | Docker 脚本／二进制、containerd + runc + CNI plugins、cri-dockerd |
+| Cilium（待发布） | kind 无默认 CNI 模式、Nexus Helm Chart 首次安装、按需开启 Ingress 或 Gateway API，见 [操作手册](docs/cilium.md) |
 | kind 与 KubeSphere | kind 创建／状态／日志／删除／context 切换；创建时可安装缺失工具、设置宿主机 API 地址并配置节点 containerd 镜像源；KubeSphere v3.4.1 安装 |
 | 镜像源 | Docker、containerd、Go、npm、pip、Maven，备份后写入，支持预览 |
 | 检查与备份 | etcd 成员与健康检查、快照；S3 检查、上传、列举、下载与内容回读校验；本地备份校验与保留策略清理预览 |
@@ -257,6 +260,15 @@ opskit cri-dockerd install --version v0.4.7
 
 发布 CI 使用 GitHub Secrets 保存 MinIO API 地址、上传凭据和签名私钥，上传并公开回读校验成功后才更新 stable 清单。默认桶 `opskit`、下载域名 `https://opskit.sxxpqp.top`，CI 默认使用桶域名寻址（`MINIO_PATH_STYLE=false`），避免根域名的网站跳转；发布工具支持普通请求体上传，兼容 MinIO 单块限制，并提供独立同步工作流重传已有 Release；已通过独立同步工作流完成 v0.1.19 的真实 MinIO 上传、八个发布文件回读和客户端签名检查。配置项、Secrets 清单和权限设置见 [MinIO 发布与自更新指南](docs/self-update.md)。
 
+## Argo CD
+
+```bash
+opskit argocd install --context my-cluster --dry-run
+opskit argocd install --context my-cluster
+```
+
+固定使用 `argocd` 命名空间，提交清单后等待 CRD 和工作负载就绪。v2.14 已结束维护，适用于仍需兼容 Kubernetes 1.28 的旧集群。下载源配置和首次登录步骤见[配置指南](docs/configuration.md#argo-cd)。
+
 ## kind 与 KubeSphere
 
 ```sh
@@ -284,7 +296,9 @@ opskit kubesphere install --version v3.4.1 --kind kubesphere-341
 
 初始密码通过 `k8s.kubesphere.password` 或 kind 对应配置设置，要求大小写字母和数字；成功摘要默认隐藏密码，显式 `--show-password` 或对应 `showPassword: true` 才显示。不会生成密码文件。详细说明见[配置指南](docs/configuration.md)。
 
-kind、kubectl 校验成功后将实体文件移入 PATH 命令目录（Linux root 通常为 `/usr/local/bin`），设置 `0755` 权限，不创建软链接。`--bin-dir` 为校验暂存目录，`--link-dir` 指定最终目录；重新安装可替换 opskit 管理的旧软链接。Go 保留完整 SDK 并将其 `bin` 加入 PATH，go/gofmt 设置 `0755`；root 默认安装到 `/usr/local/lib/opskit/go/go<版本>`，Go 的 `--link-dir` 已移除，使用 `--install-dir` 指定完整 SDK 位置。
+kind、kubectl 和 Helm 校验成功后将实体文件移入 PATH 命令目录（Linux root 通常为 `/usr/local/bin`），设置 `0755` 权限。`--bin-dir` 为校验暂存目录，`--link-dir` 指定最终目录；重新安装可替换 opskit 管理的旧软链接。Go 保留完整 SDK 并将其 `bin` 加入 PATH，go/gofmt 设置 `0755`；root 默认安装到 `/usr/local/lib/opskit/go/go<版本>`，使用 `--install-dir` 指定完整 SDK 位置。
+
+待发布的 Helm CLI 安装入口支持用 `opskit helm install --dry-run` 预览，再执行 `opskit helm install`。可用 `--version v3.19.4` 指定版本，下载源与缓存配置见 [Helm 安装](docs/configuration.md#helm-安装)。
 
 安装 kind 时会检查 PATH 中的 kubectl 和 Docker，缺少时给出安装指引，kind 自身仍可先安装。kubectl 提示使用配置的 `kind.kubernetes.version`（有配置时）；例如 `opskit kubectl install --version v1.24.7`。Linux 的 Docker 可通过 `sudo opskit docker install` 安装（用 `--help` 查看版本等参数），Windows/macOS 可使用 Docker Desktop 的 Linux 容器。常规创建流程缺少 kubectl、Docker 或 kind 时会返回依赖安装指引；自定义 kind 路径不可用时会显示该路径，并提示通过 `--kind-bin` 修正。Docker 不可用时提示启动并用 `docker info` 检查，保留原始错误便于排查。`kind create --dry-run` 不要求已安装这些工具。
 
@@ -425,9 +439,9 @@ v0.1.15 的组件独立下载、SSH 预检、状态查询、Calico 独立安装�
 
 ## 近期更新
 
-待发布变更新增 OpenEBS 3.x Operator 卸载命令，支持只读预览和存储依赖检查。KubeBlocks 部署支持默认 StorageClass 和自动创建业务 namespace，安装兼容 Helm 4。KubeBlocks 安装文件默认通过 Nexus 下载。
+待发布变更新增 Argo CD v2.14.21 安装。OpenEBS 3.x Operator 卸载支持只读预览和存储依赖检查。KubeBlocks 安装文件默认通过 Nexus 下载，安装兼容 Helm 4，部署支持默认 StorageClass 和自动创建业务 namespace。
 
-待发布变更包含 Kind Ingress HTTP／HTTPS 验证，可单独运行或在创建时开启。独立安装 containerd 时，可按指定的上游发布标签解析 runc 和 CNI plugins 版本。
+待发布变更增加 `opskit helm install`，并提供 Cilium 三步流程：`opskit kind create --cni cilium`、`opskit cilium install`、`opskit cilium enable ingress|gateway`。测试和生产安装示例见 [Cilium 配置指南](docs/configuration.md#cilium-安装)。Kind Ingress HTTP／HTTPS 验证可单独运行或在创建时开启。独立安装 containerd 时，可按指定的上游发布标签解析 runc 和 CNI plugins 版本。
 
 当前代码包含 MinIO 签名版本清单、CI 发布作业、显式自更新，以及公共 PATH 程序权限统一为 `0755`；发布工具修复和真实 MinIO 同步状态见自更新指南，正式版本以下方实际 Release 为准。
 

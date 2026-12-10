@@ -20,8 +20,12 @@ import (
 const defaultConfigPath = "config/config.yaml"
 
 type fileConfig struct {
+	ArgoCD struct {
+		Manifest string `yaml:"manifest"`
+	} `yaml:"argocd"`
 	Update   selfupdate.Settings    `yaml:"update"`
 	Install  runtimeInstallSettings `yaml:"install"`
+	Cilium   ciliumSettings         `yaml:"cilium"`
 	Go       versionSetting         `yaml:"go"`
 	Versions struct {
 		Docker     string `yaml:"docker"`
@@ -40,6 +44,7 @@ type fileConfig struct {
 		Kubernetes  versionSetting      `yaml:"kubernetes"`
 		KubeSphere  sphereSettings      `yaml:"kubesphere"`
 		Ingress     kindIngressSettings `yaml:"ingress"`
+		CNI         string              `yaml:"cni"`
 		Name        string              `yaml:"name"`
 		Workers     *int                `yaml:"workers"`
 		Kubeconfig  string              `yaml:"kubeconfig"`
