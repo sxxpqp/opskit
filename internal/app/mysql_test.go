@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -337,12 +338,23 @@ func TestMySQLUploadFailureRetainsLocal(t *testing.T) {
 	}
 }
 
-func TestMySQLRemoteDataAndManifest(t *testing.T) {
+func TestBackupRemoteDataAndManifest(t *testing.T) {
 	t.Chdir(t.TempDir())
-	for _, failAt := range []string{"", "data-head", "manifest"} {
-		t.Run("fail="+failAt, func(t *testing.T) {
+	for _, tc := range []struct{ engine, failAt, status string }{
+		{"mysql", "", "verified-metadata"},
+		{"mysql", "data-head", "failed"},
+		{"mysql", "manifest-put", "failed"},
+		{"mysql", "manifest-head", "failed"},
+		{"mysql", "cancel", "pending"},
+		{"etcd", "", "verified-metadata"},
+		{"etcd", "manifest-put", "failed"},
+	} {
+		t.Run(tc.engine+"/fail="+tc.failAt, func(t *testing.T) {
 			t.Setenv("AWS_ACCESS_KEY_ID", "test")
 			t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
+			root := physicalTempDir(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
 			type object struct {
 				size int
 				hash string
@@ -353,7 +365,21 @@ func TestMySQLRemoteDataAndManifest(t *testing.T) {
 				objectMu.Lock()
 				defer objectMu.Unlock()
 				isManifest := strings.HasSuffix(r.URL.Path, ".manifest.json")
-				if failAt == "manifest" && isManifest || failAt == "data-head" && r.Method == "HEAD" && !isManifest {
+				if isManifest {
+					files, _ := filepath.Glob(filepath.Join(root, "*", "manifest.json"))
+					if len(files) != 1 {
+						t.Error("missing local manifest during upload", files)
+					} else if raw, err := os.ReadFile(files[0]); err != nil || !bytes.Contains(raw, []byte(`"upload_status": "pending"`)) {
+						t.Error("local manifest finalized before remote verification", string(raw), err)
+					}
+				}
+				if tc.failAt == "cancel" && isManifest && r.Method == "HEAD" {
+					cancel()
+					return
+				}
+				if tc.failAt == "manifest-put" && isManifest && r.Method == "PUT" ||
+					tc.failAt == "manifest-head" && isManifest && r.Method == "HEAD" ||
+					tc.failAt == "data-head" && !isManifest && r.Method == "HEAD" {
 					w.WriteHeader(403)
 					return
 				}
@@ -382,11 +408,21 @@ func TestMySQLRemoteDataAndManifest(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			root := t.TempDir()
-			args := mysqlTestArgs(t, root)
-			code, err, text := workflowRun(t, append(args, "--bucket", "test", "--s3-endpoint", server.URL, "--path-style")...)
-			if failAt == "" && (code != 0 || err != nil) || failAt != "" && (code != 5 || err == nil) {
-				t.Fatal(code, err, text)
+			var args []string
+			if tc.engine == "etcd" {
+				exe, err := os.Executable()
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("OPSKIT_FAKE_ETCD", "1")
+				args = []string{"etcd", "backup", "--etcdctl", exe, "--directory", root}
+			} else {
+				args = mysqlTestArgs(t, root)
+			}
+			var output bytes.Buffer
+			code, err := Run(ctx, append(args, "--bucket", "test", "--s3-endpoint", server.URL, "--path-style"), &output, &output, "test")
+			if tc.failAt == "" && (code != 0 || err != nil) || tc.failAt != "" && (code != 5 || err == nil) {
+				t.Fatal(code, err, output.String())
 			}
 			files, _ := filepath.Glob(filepath.Join(root, "*", "manifest.json"))
 			if len(files) != 1 {
@@ -397,14 +433,22 @@ func TestMySQLRemoteDataAndManifest(t *testing.T) {
 			if err := json.Unmarshal(raw, &m); err != nil {
 				t.Fatal(err)
 			}
-			if !strings.HasPrefix(m.Key, "mysql/") {
+			if !strings.HasPrefix(m.Key, tc.engine+"/") || m.Upload != tc.status {
 				t.Fatal(m)
 			}
 			objectMu.Lock()
-			objectCount := len(objects)
+			remote := objects["/test/"+m.Key+".manifest.json"]
 			objectMu.Unlock()
-			if failAt == "" && (m.Upload != "verified-metadata" || objectCount != 2) {
-				t.Fatal(m, objectCount)
+			if tc.failAt == "" {
+				if remote.size != len(raw) || remote.hash != fmt.Sprintf("%x", sha256.Sum256(raw)) {
+					t.Fatal("remote and local manifests differ", m, remote)
+				}
+			} else {
+				createBackupFixture(t, root, "latest", m.Created.Add(time.Hour), "not-requested")
+				code, err, report := workflowRun(t, "backup", "prune", "--directory", root, "--keep", "1", "--older-than", "1ns", "--dry-run=false")
+				if code != 0 || err != nil || !strings.Contains(report, `"protected":["`+filepath.Base(filepath.Dir(files[0]))+`"]`) {
+					t.Fatal("incomplete upload not protected", code, err, report)
+				}
 			}
 			if _, err := os.Stat(filepath.Join(filepath.Dir(files[0]), m.File)); err != nil {
 				t.Fatal("local backup lost", err)

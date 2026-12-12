@@ -258,6 +258,8 @@ kind 安装优先复用 PATH 中已有且可写的目录：先检查各平台常
 
 此入口支持 Cilium 1.20.x 和 Kubernetes 1.33～1.36。测试和生产共用 `cilium install`。首次安装要求未部署其他 CNI、已关闭 kube-proxy、节点已分配 Pod CIDR，并能直接访问指定的 API Server。已有 CNI 的集群应执行对应的迁移流程。
 
+`api_host` 只填主机名或 IP，`api_port` 单独填写 1～65535 的端口号。实际安装需要读取 DaemonSet 和节点的权限。调用 Helm 前会检查常见 CNI、kube-proxy 和各节点的 `spec.podCIDRs` 或 `spec.podCIDR`。节点列表为空、缺少网段或网段格式无效时停止。`--dry-run` 不查询集群。
+
 ```yaml
 cilium:
   version: 1.20.5
@@ -268,9 +270,11 @@ cilium:
   values: ""
 ```
 
-`chart_repo` 是 Nexus `helm (proxy)` 仓库 URL，上游为 `https://helm.cilium.io/`。Chart 仓库与 CRD 下载地址均可通过 YAML 或对应 CLI 参数覆盖。Gateway CRD 通过统一下载缓存保存。节点本身还需能拉取 Cilium、Envoy 和 Hubble 镜像，使用内部镜像时可通过 `--values` 或 `cilium.values` 传入 Chart 镜像配置。YAML 中的 values 文件路径相对于配置文件。
+`chart_repo` 是 Nexus `helm (proxy)` 仓库 URL，上游为 `https://helm.cilium.io/`。Chart 仓库与 CRD 下载地址均可通过 YAML 或对应 CLI 参数覆盖。Gateway CRD 通过统一下载缓存保存。节点本身还需能拉取 Cilium、Envoy 和 Hubble 镜像。
 
-1. **准备测试集群**。先安装支持 Kubernetes 1.35 的 kind 和对应 kubectl，再创建 Lab 集群。生产跳到第二步，指定生产 kubeconfig。
+使用内部镜像时可传入本地 Helm values 文件。预览和安装都会检查路径是否指向已有的普通文件。`--values` 优先，按当前工作目录解析。`cilium.values` 相对于实际读取的 YAML 文件，回退到 `./opskit.yaml` 时以当前目录为准。
+
+1. **准备测试集群**。已使用初始化模板时，先把 `kind.version` 改为 `v0.31.0`，与本机 kind 工具一致。`kind create --version` 只设置节点的 Kubernetes 版本。生产跳到第二步，指定生产 kubeconfig。
 
    ```bash
    opskit kind install --version v0.31.0
@@ -311,6 +315,8 @@ install:
 ```
 
 版本优先级为 `--version` > `install.helm.version` > 模板默认值。下载源优先级为 `--helm-download-base` > `HELM_DOWNLOAD_BASE` > `install.helm.download_base` > 模板默认值。镜像源须提供 `helm-<version>-<os>-<arch>.tar.gz`（Windows 为 `.zip`）及同名追加 `.sha256sum` 的校验文件。安装使用统一下载缓存（`install.download_dir` 或 `--download-dir`），验证归档 SHA-256 和 Helm 实际版本后放入可写的 PATH 目录。`--link-dir` 可覆盖最终目录。
+
+归档中的可执行文件必须位于 `<os>-<arch>/helm`（Windows 为 `windows-<arch>/helm.exe`）。缺失、重复、空文件、链接、超过 256 MiB 或压缩校验失败都会中止安装。
 
 ## kubectl 安装（v0.1.15）
 

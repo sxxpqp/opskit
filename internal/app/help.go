@@ -100,7 +100,7 @@ init 初始化单控制平面；join 加入工作节点。均拒绝覆盖已有�
   opskit kubectl install --dry-run
 使用 opskit kubectl install -h 或 --help 查看完整参数。`,
 	"cilium": `用法: opskit cilium install 或 opskit cilium enable ingress|gateway
-install 使用 Nexus Helm Chart 首次安装 Cilium 和 Hubble，要求目标集群已关闭默认 CNI 和 kube-proxy。
+install 首次安装 Cilium 和 Hubble，要求关闭默认 CNI 和 kube-proxy，并在安装前检查各节点的 Pod CIDR。
 enable 保留 Helm Release 的现有值并启用入口；gateway 同时安装 Gateway API 标准 CRD。
 使用 --kubeconfig 或 --context 指定目标，--dry-run 预览。`,
 	"helm": `用法: opskit helm install [参数]

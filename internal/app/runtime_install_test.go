@@ -186,11 +186,15 @@ func TestRuntimeDownloadDefaultsIgnoreKindEnvironment(t *testing.T) {
 	if err := os.WriteFile(cfg, []byte("schema_version: 1\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, tool := range []string{"containerd", "cri-dockerd"} {
+	// Use a built-in pair so this isolation test never needs release metadata.
+	for _, tc := range []struct{ tool, version, base string }{
+		{"containerd", containerdV1Default, defaults.Containerd.DownloadBase},
+		{"cri-dockerd", "v0.4.7", defaults.CRIDockerd.DownloadBase},
+	} {
 		var out bytes.Buffer
-		code, err := Run(context.Background(), append([]string{tool, "install"}, []string{"--config", cfg, "--version", "v1.7.27", "--dry-run"}...), &out, &out, "test")
-		if code != 0 || err != nil || !strings.Contains(out.String(), defaults.Containerd.DownloadBase+"/") || strings.Contains(out.String(), "kind-only.example") {
-			t.Fatalf("%s: %d %v %s", tool, code, err, out.String())
+		code, err := Run(context.Background(), []string{tc.tool, "install", "--config", cfg, "--version", tc.version, "--dry-run"}, &out, &out, "test")
+		if code != 0 || err != nil || !strings.Contains(out.String(), strings.TrimRight(tc.base, "/")+"/") || strings.Contains(out.String(), "kind-only.example") {
+			t.Fatalf("%s: %d %v %s", tc.tool, code, err, out.String())
 		}
 	}
 }

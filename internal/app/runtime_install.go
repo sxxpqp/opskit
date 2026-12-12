@@ -549,6 +549,12 @@ func verifyRuntimeVersion(ctx context.Context, binary, version string) error {
 }
 
 func runtimeArchive(data []byte) (map[string][]byte, error) {
+	return readTarGzipFiles(data, "")
+}
+
+// An empty member selects runtime binaries by basename. Otherwise match only
+// the requested archive path, without normalizing aliases or other platforms.
+func readTarGzipFiles(data []byte, member string) (map[string][]byte, error) {
 	z, e := gzip.NewReader(bytes.NewReader(data))
 	if e != nil {
 		return nil, e
@@ -569,20 +575,26 @@ func runtimeArchive(data []byte) (map[string][]byte, error) {
 		if path.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../") || strings.Contains(h.Name, "\\") {
 			return nil, fmt.Errorf("不安全的归档路径 %q", h.Name)
 		}
-		if h.Typeflag == tar.TypeDir {
+		if h.Typeflag == tar.TypeDir && h.Name != member {
 			continue
 		}
 		if h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeRegA {
 			return nil, fmt.Errorf("不支持的归档条目 %q", h.Name)
 		}
 		n := path.Base(clean)
-		if n == "LICENSE" || n == "README.md" {
+		if member == "" && (n == "LICENSE" || n == "README.md") {
 			continue
 		}
 		if h.Size < 0 || h.Size > 256<<20 || total+h.Size > 1<<30 {
 			return nil, errors.New("安装包解压大小超限")
 		}
 		total += h.Size
+		if member != "" {
+			if h.Name != member {
+				continue
+			}
+			n = member
+		}
 		if _, ok := files[n]; ok {
 			return nil, fmt.Errorf("归档同名文件 %s", n)
 		}
@@ -591,6 +603,13 @@ func runtimeArchive(data []byte) (map[string][]byte, error) {
 			return nil, e
 		}
 		files[n] = b
+	}
+	// tar can stop at its end marker before gzip verifies the CRC and size.
+	remaining := (1 << 30) - total
+	if n, err := io.Copy(io.Discard, io.LimitReader(z, remaining+1)); err != nil {
+		return nil, err
+	} else if n > remaining {
+		return nil, errors.New("安装包解压大小超限")
 	}
 	return files, nil
 }

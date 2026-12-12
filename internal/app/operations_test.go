@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -148,6 +149,46 @@ func TestBackupPruneProtectsIncompleteAndLatest(t *testing.T) {
 	code, err, _ = workflowRun(t, "backup", "verify", "--directory", corrupt)
 	if code == 0 || err == nil {
 		t.Fatal("corrupt backup verified")
+	}
+}
+
+func TestBackupRejectsOversizedManifestBeforePruning(t *testing.T) {
+	t.Chdir(t.TempDir())
+	root := physicalTempDir(t)
+	task := createBackupFixture(t, root, "oversized", time.Now().Add(-48*time.Hour), "not-requested")
+	createBackupFixture(t, root, "latest", time.Now(), "not-requested")
+	path := filepath.Join(task, "manifest.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Trailing whitespace keeps the JSON valid even though the file is far too large.
+	if err := os.WriteFile(path, append(raw, strings.Repeat(" ", 1<<20)...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if code, err, _ := workflowRun(t, "backup", "verify", "--directory", task); code == 0 || err == nil {
+		t.Fatal("oversized manifest accepted")
+	}
+	code, err, out := workflowRun(t, "backup", "prune", "--directory", root, "--keep", "1", "--older-than", "24h", "--dry-run=false")
+	if code != 0 || err != nil || !strings.Contains(out, `"protected":["oversized"]`) {
+		t.Fatal(code, err, out)
+	}
+	if _, err := os.Stat(filepath.Join(task, "snapshot.db")); err != nil {
+		t.Fatal("backup was deleted", err)
+	}
+}
+
+func TestBackupManagementHonorsCancellation(t *testing.T) {
+	t.Chdir(t.TempDir())
+	root := physicalTempDir(t)
+	task := createBackupFixture(t, root, "latest", time.Now(), "not-requested")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, tc := range []struct{ action, path string }{{"verify", task}, {"prune", root}} {
+		code, err := Run(ctx, []string{"backup", tc.action, "--directory", tc.path}, io.Discard, io.Discard, "test")
+		if code != 4 || err == nil {
+			t.Fatalf("%s ignored cancellation: %d %v", tc.action, code, err)
+		}
 	}
 }
 

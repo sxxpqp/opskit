@@ -4,7 +4,7 @@
 
 ## 1. 创建 kind 测试集群
 
-在已启动 Docker 的主机上运行：
+先启动 Docker。如果使用了 `opskit config init` 生成的配置，请先将 `kind.version` 改为 `v0.31.0`，与下面安装的 kind 工具一致。`kind create --version` 指定的是节点的 Kubernetes 版本。
 
 ```bash
 opskit kind install --version v0.31.0
@@ -29,7 +29,9 @@ kubectl --kubeconfig ./cilium-lab.kubeconfig get nodes
 kubectl --kubeconfig ./cilium-lab.kubeconfig -n kube-system get pods
 ```
 
-生产使用相同的 `cilium install`，将 `--api-host` 和 `--api-port` 换成所有节点可直连的 API Server 地址和端口。安装完成后检查节点 Ready，以及 Cilium、CoreDNS 和 Hubble 的 Pod 状态。
+生产使用相同的 `cilium install`。用 `--api-host` 指定所有节点可达的主机名或 IP，端口通过 `--api-port` 单独指定。`--dry-run` 检查输入和本地 values 文件路径，实际安装才会查询集群。
+
+如果命令报告节点缺少 Pod CIDR，先在目标集群运行 `kubectl get nodes -o custom-columns=NAME:.metadata.name,CIDR:.spec.podCIDR,CIDRS:.spec.podCIDRs`，确认各节点均已分配网段后再重试。安装完成后检查节点 Ready，以及 Cilium、CoreDNS 和 Hubble 的 Pod 状态。
 
 ## 3. 开启流量入口
 

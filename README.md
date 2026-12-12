@@ -11,13 +11,14 @@
 
 <p align="center">
   <strong>一个统一工具安装、Kubernetes 与高可用中间件部署、环境诊断、离线交付和备份的 Go 运维工具箱。</strong><br>
-  Go / Docker / containerd / kubectl · Kubernetes SSH / kubeadm / Calico / OpenEBS · kind / Ingress NGINX / KubeSphere / Argo CD · MySQL / Redis / MinIO / etcd / S3
+  Go / Docker / containerd / kubectl / Helm · Kubernetes SSH / kubeadm / Calico / Cilium / OpenEBS · kind / Ingress NGINX / KubeSphere / Argo CD · MySQL / Redis / MinIO / etcd / S3
 </p>
 
 <p align="center">
   <a href="#快速上手">安装与上手</a> ·
   <a href="#kubernetes-集群部署">Kubernetes 部署</a> ·
   <a href="docs/manual-kubeadm.md">组件下载与手动部署</a> ·
+  <a href="docs/cilium.md">Cilium</a> ·
   <a href="docs/openebs.md">OpenEBS Operator</a> ·
   <a href="docs/configuration.md#argo-cd">Argo CD</a> ·
   <a href="#工具与运行时安装">工具安装</a> ·
@@ -59,10 +60,10 @@ opskit 将工具安装、Kubernetes 部署、镜像源设置、健康检查和�
 | 组件版本配套 | 按 Kubernetes 次版本选择固定运行时组合，支持显式覆盖与兼容校验 |
 | 工具安装 | Go SDK、kubectl、kind、Helm，指定版本、下载校验与命令入口配置 |
 | 容器运行时 | Docker 脚本／二进制、containerd + runc + CNI plugins、cri-dockerd |
-| Cilium（待发布） | kind 无默认 CNI 模式、Nexus Helm Chart 首次安装、按需开启 Ingress 或 Gateway API，见 [操作手册](docs/cilium.md) |
+| Cilium（待发布） | kind 无默认 CNI 模式，首次安装前检查节点 Pod CIDR，按需开启 Ingress 或 Gateway API，见 [操作手册](docs/cilium.md) |
 | kind 与 KubeSphere | kind 创建／状态／日志／删除／context 切换；创建时可安装缺失工具、设置宿主机 API 地址并配置节点 containerd 镜像源；KubeSphere v3.4.1 安装 |
 | 镜像源 | Docker、containerd、Go、npm、pip、Maven，备份后写入，支持预览 |
-| 检查与备份 | etcd 成员与健康检查、快照；S3 检查、上传、列举、下载与内容回读校验；本地备份校验与保留策略清理预览 |
+| 检查与备份 | etcd 成员与健康检查、快照；S3 检查、上传、列举、下载与内容回读校验；本地备份校验、清理预览和上传失败保护 |
 | MySQL 逻辑备份 | 本地客户端或 Docker 镜像执行，指定单库或多库、表引擎预检、流式 SQL／gzip、SHA-256 清单及可选 S3 上传 |
 | 命令行与交付 | Cobra 中文帮助、Shell 补全、统一可选 JSON 结果；Windows／Linux／macOS 的 amd64／arm64 构建 |
 
@@ -111,6 +112,7 @@ opskit k8s create --dry-run
 opskit k8s create
 opskit kubectl install --version v1.24.7
 opskit go install --version 1.26.2
+opskit helm install --dry-run
 opskit mirror containerd --dry-run
 opskit etcd check --timeout 30s
 opskit s3 check --timeout 15s
@@ -269,6 +271,17 @@ opskit argocd install --context my-cluster
 
 固定使用 `argocd` 命名空间，提交清单后等待 CRD 和工作负载就绪。v2.14 已结束维护，适用于仍需兼容 Kubernetes 1.28 的旧集群。下载源配置和首次登录步骤见[配置指南](docs/configuration.md#argo-cd)。
 
+## Cilium（待发布）
+
+以下命令只预览计划。使用初始化模板时，实际创建前将 `kind.version` 与本机 kind 工具对齐，示例使用 v0.31.0。`kind create --version` 指定 Kubernetes 节点版本。
+
+```sh
+opskit kind create --name cilium-lab --version v1.35.0 --cni cilium --kubeconfig ./cilium-lab.kubeconfig --dry-run
+opskit cilium install --kubeconfig ./cilium-lab.kubeconfig --api-host cilium-lab-control-plane --dry-run
+```
+
+实际安装前会检查集群中已有的常见 CNI、kube-proxy 和每个节点的 Pod CIDR。节点尚未注册或缺少有效网段时，会在调用 Helm 前停止。准备环境和启用入口的步骤见 [Cilium 操作手册](docs/cilium.md)。
+
 ## kind 与 KubeSphere
 
 ```sh
@@ -298,7 +311,7 @@ opskit kubesphere install --version v3.4.1 --kind kubesphere-341
 
 kind、kubectl 和 Helm 校验成功后将实体文件移入 PATH 命令目录（Linux root 通常为 `/usr/local/bin`），设置 `0755` 权限。`--bin-dir` 为校验暂存目录，`--link-dir` 指定最终目录；重新安装可替换 opskit 管理的旧软链接。Go 保留完整 SDK 并将其 `bin` 加入 PATH，go/gofmt 设置 `0755`；root 默认安装到 `/usr/local/lib/opskit/go/go<版本>`，使用 `--install-dir` 指定完整 SDK 位置。
 
-待发布的 Helm CLI 安装入口支持用 `opskit helm install --dry-run` 预览，再执行 `opskit helm install`。可用 `--version v3.19.4` 指定版本，下载源与缓存配置见 [Helm 安装](docs/configuration.md#helm-安装)。
+待发布的 Helm CLI 安装入口支持用 `opskit helm install --dry-run` 预览，再执行 `opskit helm install`。可用 `--version v3.19.4` 指定版本。安装时校验归档摘要、目标平台的完整文件路径和实际版本，下载源与缓存配置见 [Helm 安装](docs/configuration.md#helm-安装)。
 
 安装 kind 时会检查 PATH 中的 kubectl 和 Docker，缺少时给出安装指引，kind 自身仍可先安装。kubectl 提示使用配置的 `kind.kubernetes.version`（有配置时）；例如 `opskit kubectl install --version v1.24.7`。Linux 的 Docker 可通过 `sudo opskit docker install` 安装（用 `--help` 查看版本等参数），Windows/macOS 可使用 Docker Desktop 的 Linux 容器。常规创建流程缺少 kubectl、Docker 或 kind 时会返回依赖安装指引；自定义 kind 路径不可用时会显示该路径，并提示通过 `--kind-bin` 修正。Docker 不可用时提示启动并用 `docker info` 检查，保留原始错误便于排查。`kind create --dry-run` 不要求已安装这些工具。
 
@@ -336,7 +349,7 @@ opskit mirror maven
 
 mirror 默认备份后写入。标准 Linux Docker 配置写入后自动重启并检查服务；宿主机 containerd 单独执行 mirror 后需安排重启，`k8s create` 会自动重启选定运行时。kind 节点逐台重启并检查 CRI。Go／npm／pip／Maven 配置不会改写当前终端的环境变量。
 
-安装文件源统一由 `install.<组件>` 配置，CLI 或组件环境变量可覆盖。模板的 Go SDK 包使用阿里云源、校验元数据使用 Go 官方地址；Kubernetes 二进制和 GitHub 发布包使用现有 Nexus 代理。内网地址需当前环境可达，Nexus 是上游代理缓存，首次请求可能回源。
+工具与运行时安装源由 `install.<组件>` 配置，CLI 或对应组件环境变量可覆盖。Cilium Chart 和 Gateway API 清单分别使用 `cilium.chart_repo`、`cilium.gateway_crds_url`。模板的 Go SDK 包使用阿里云源、校验元数据使用 Go 官方地址；Kubernetes 二进制和 GitHub 发布包使用现有 Nexus 代理。内网地址需当前环境可达，Nexus 是上游代理缓存，首次请求可能回源。
 
 Calico 支持 `install.calico.download_base` 主源及 `fallback_bases` 备用根地址列表，下载失败依次切换，单源最多 60 秒，摘要不匹配立即停止。OpenEBS 默认直用 Nexus，并通过 `install.openebs.fallback_urls` 保留 Nexus 备用；手动改用其他主源后，失败或 60 秒超时会回退，重复地址去重，摘要不匹配不回退。通用下载遇到 HTTP 502／503／504 最多尝试 3 次，等待 2 秒、4 秒，并受命令总超时约束；持续 504 仍需排查代理回源。
 
@@ -370,6 +383,8 @@ opskit mysql backup --client-mode docker --docker-network host --host 127.0.0.1 
 ```
 
 默认事务模式、gzip、包含存储过程／事件／触发器，拒绝检测到的非 InnoDB 表；并发 DDL 和非事务表的一致性不受保证。每个任务保存 `backup.sql.gz`（或 `.sql`）及 v1 清单；失败保留 `.partial`，有效本地文件不因上传失败删除。默认要求 TLS，密码通过受限权限的临时客户端文件传入并清理；Docker 模式只读挂载该配置与 TLS 文件。镜像源统一配置于 `mysql.docker.image`，支持私有仓库/代理和固定 digest；Docker bridge 网络中的 localhost 指向客户端容器，连接 Docker Desktop 宿主机可用 `host.docker.internal`。S3 沿用下方统一配置；完整配置、限制与隔离恢复步骤见[MySQL 备份指南](docs/mysql-backup.md)。
+
+**清理历史备份前请核对远端清单。** 当前源码在 MySQL 或 etcd 数据对象与远端清单都通过 S3 HEAD 校验后，才将本地任务标为 `verified-metadata`。`backup prune` 跳过 `pending` 和 `failed` 任务。旧版本的成功标记只覆盖数据对象，已有清单不会自动更新。详见[清理规则](docs/operations.md)。
 
 通过 `s3.provider: minio|aws|custom` 选择厂家，只填写对应配置块。bucket 留空仅本地备份，即使已配置 endpoint 也不启用上传；填写 bucket 后自动上传。支持块内凭据或 AWS SDK 默认凭据链。上传默认禁止覆盖，完成后 HEAD 核对长度和 SHA-256 metadata；这不等于内容回读验证。模板不自动创建桶，也不清理旧备份。
 
@@ -421,6 +436,8 @@ v0.1.15 的组件独立下载、SSH 预检、状态查询、Calico 独立安装�
 - [x] OpenEBS 3.x Operator 单节点安装、Hostpath PVC 供给与重建 Pod 后的数据读回（[记录](docs/openebs.md#实际验证2026-10-24)）
 - [x] Vagrant 两节点 v1.24.7/containerd v1.7.28 部署与重跑、跨节点 DNS／Service／双向 Pod 通信和网络策略（[记录](docs/validation-2026-10-28.md)）
 - [ ] Kind Ingress NGINX 的真实集群 HTTP／HTTPS 连通性验收
+- [x] Helm 归档校验、Cilium 节点预检和 S3 清单上传失败保护的本地模拟测试
+- [ ] Cilium 实际集群安装及 Ingress、Gateway API 连通性验收
 - [ ] 其他版本、架构与更大规模集群验收
 - [ ] Kubernetes 控制平面 HA、升级和集群删除能力
 - [x] MySQL／Redis／MinIO 的 Docker 节点故障、入口切换与完整停机后数据恢复验证（[记录](docs/middleware-validation-2026-10-28.md)）
@@ -441,7 +458,7 @@ v0.1.15 的组件独立下载、SSH 预检、状态查询、Calico 独立安装�
 
 待发布变更新增 Argo CD v2.14.21 安装。OpenEBS 3.x Operator 卸载支持只读预览和存储依赖检查。KubeBlocks 安装文件默认通过 Nexus 下载，安装兼容 Helm 4，部署支持默认 StorageClass 和自动创建业务 namespace。
 
-待发布变更增加 `opskit helm install`，并提供 Cilium 三步流程：`opskit kind create --cni cilium`、`opskit cilium install`、`opskit cilium enable ingress|gateway`。测试和生产安装示例见 [Cilium 配置指南](docs/configuration.md#cilium-安装)。Kind Ingress HTTP／HTTPS 验证可单独运行或在创建时开启。独立安装 containerd 时，可按指定的上游发布标签解析 runc 和 CNI plugins 版本。
+待发布变更新增 Helm 安装和 [Cilium 安装与入口配置](docs/configuration.md#cilium-安装)，修复 MySQL、etcd 远端清单上传失败后本地备份仍可能被清理的问题。Kind Ingress HTTP／HTTPS 验证可单独运行或在创建时开启。独立安装 containerd 时，可按指定的上游发布标签解析 runc 和 CNI plugins 版本。
 
 当前代码包含 MinIO 签名版本清单、CI 发布作业、显式自更新，以及公共 PATH 程序权限统一为 `0755`；发布工具修复和真实 MinIO 同步状态见自更新指南，正式版本以下方实际 Release 为准。
 

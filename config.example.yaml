@@ -189,18 +189,18 @@ k8s:
     outputDir: ""  # 默认 ~/.opskit/clusters/<name>，保存 kubeconfig 和阶段日志
     nodeBinaries: {}  # 非 Linux 管理机或异构节点，填 {amd64: /path/opskit_linux_amd64, arm64: /path/opskit_linux_arm64}
 
-# kind 测试集群，不会连接或覆盖现有生产集群。
+# Cilium 首次安装使用指定的 kubeconfig/context，要求各节点已分配 Pod CIDR。
 cilium:
   version: 1.20.5
   chart_repo: https://nexus.ihome.sxxpqp.top:8443/repository/cilium-helm/  # Helm Proxy，上游 https://helm.cilium.io/
   gateway_crds_url: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/kubernetes-sigs/gateway-api/releases/download/v1.6.3/standard-install.yaml
-  api_host: ""  # kind 填 <集群名>-control-plane；生产填节点可达的 API 地址
+  api_host: ""  # kind 填 <集群名>-control-plane，生产填主机名或 IP，端口单独填写
   api_port: "6443"
-  values: ""  # 可选 Helm values 文件，相对于此配置文件
+  values: ""  # 可选本地 Helm values 普通文件，相对于此配置文件
 
 kind:
   cni: kindnet  # cilium 会关闭默认 CNI 和 kube-proxy，交由 cilium install 接续
-  version: v0.17.0
+  version: v0.17.0  # 与本机 kind 版本一致。运行 docs/cilium.md 示例时改为 v0.31.0
   kubernetes:
     version: v1.24.7
   kubesphere:
@@ -274,6 +274,7 @@ mirrors:
 timeout: 1h
 
 # 独立清理命令 backup prune 读取此策略；备份任务本身不自动删除文件。
+# 上传状态为 pending 或 failed 的任务受保护，不计入 keep。
 backup:
   retention:
     keep: 7  # 至少保留最新完整备份；不允许少于 1

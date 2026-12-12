@@ -7,8 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
+	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -27,8 +28,24 @@ type ciliumSettings struct {
 }
 
 var ciliumChartVersion = regexp.MustCompile(`^1\.20\.[0-9]+$`)
-var ciliumAPIHost = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.:-]*$`)
+var ciliumHostLabel = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
 var ciliumServerVersion = regexp.MustCompile(`^v1\.(33|34|35|36)\.[0-9]+([+-].*)?$`)
+
+func validCiliumAPIHost(host string) bool {
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return ip.Zone() == ""
+	}
+	host = strings.TrimSuffix(host, ".")
+	if len(host) > 253 || strings.Trim(host, "0123456789.") == "" {
+		return false
+	}
+	for label := range strings.SplitSeq(host, ".") {
+		if !ciliumHostLabel.MatchString(label) {
+			return false
+		}
+	}
+	return true
+}
 
 func newCiliumCommand(parent context.Context, action string, out, diag io.Writer) (*cobra.Command, error) {
 	var defaults fileConfig
@@ -48,7 +65,7 @@ func newCiliumCommand(parent context.Context, action string, out, diag io.Writer
 	if action == "install" {
 		f.StringVar(&apiHost, "api-host", "", "所有节点可访问的 API Server 主机名或 IP，对应 cilium.api_host")
 		f.StringVar(&apiPort, "api-port", defaults.Cilium.APIPort, "API Server 端口，对应 cilium.api_port")
-		f.StringVar(&values, "values", "", "额外的 Helm values 文件，对应 cilium.values")
+		f.StringVar(&values, "values", "", "本地 Helm values 文件，CLI 路径相对当前目录，cilium.values 相对 YAML 文件")
 	} else {
 		cmd.Use = "enable ingress|gateway"
 		f.StringVar(&gatewayURL, "gateway-crds-url", defaults.Cilium.GatewayCRDsURL, "Gateway API 标准 CRD 清单，对应 cilium.gateway_crds_url")
@@ -72,13 +89,7 @@ func newCiliumCommand(parent context.Context, action string, out, diag io.Writer
 		setConfigFlag(f, "chart-repo", c.Cilium.ChartRepo)
 		setConfigFlag(f, "api-host", c.Cilium.APIHost)
 		setConfigFlag(f, "api-port", c.Cilium.APIPort)
-		if c.Cilium.Values != "" {
-			configValues := c.Cilium.Values
-			if !filepath.IsAbs(configValues) {
-				configValues = filepath.Join(filepath.Dir(*config), configValues)
-			}
-			setConfigFlag(f, "values", configValues)
-		}
+		setConfigFlag(f, "values", c.Cilium.Values)
 		setConfigFlag(f, "gateway-crds-url", c.Cilium.GatewayCRDsURL)
 		if *wait <= 0 || !ciliumChartVersion.MatchString(*version) {
 			return 2, errors.New("需要正数 timeout 和 Cilium 1.20.x 完整 Chart 版本")
@@ -94,14 +105,18 @@ func newCiliumCommand(parent context.Context, action string, out, diag io.Writer
 		}
 		chartArgs := []string{"cilium", "cilium", "--repo", *repo, "--version", *version, "--wait", "--timeout", wait.String()}
 		if action == "install" {
-			port, err := strconv.Atoi(apiPort)
-			if !ciliumAPIHost.MatchString(apiHost) || err != nil || port < 1 || port > 65535 {
-				return 2, errors.New("须指定有效的 --api-host 和 --api-port")
+			port, err := strconv.ParseUint(apiPort, 10, 16)
+			if !validCiliumAPIHost(apiHost) || err != nil || port == 0 {
+				return 2, errors.New("--api-host 只填写主机名或 IP，端口通过 --api-port 指定（1～65535）")
 			}
 			if values != "" {
+				info, err := os.Stat(values)
+				if err != nil || !info.Mode().IsRegular() {
+					return 2, errors.New("--values / cilium.values 必须指向存在的本地普通文件")
+				}
 				chartArgs = append(chartArgs, "--values", values)
 			}
-			chartArgs = append(chartArgs, "--set-string", "k8sServiceHost="+apiHost, "--set", "k8sServicePort="+apiPort+
+			chartArgs = append(chartArgs, "--set-string", "k8sServiceHost="+apiHost, "--set", "k8sServicePort="+strconv.FormatUint(port, 10)+
 				",kubeProxyReplacement=true,ipam.mode=kubernetes,hubble.relay.enabled=true,hubble.ui.enabled=true,l7Proxy=true,ingressController.enabled=false,gatewayAPI.enabled=false")
 		} else {
 			chartArgs = append(chartArgs, "--reuse-values", "--set", feature+"=true,rollOutCiliumPods=true,operator.rollOutPods=true")
@@ -246,9 +261,47 @@ func checkCiliumFirstInstall(kube func(...string) ([]byte, error)) error {
 		for _, container := range ds.Spec.Template.Spec.Containers {
 			names = append(names, container.Image)
 		}
+		identity := strings.ToLower(strings.Join(names, " "))
 		for _, marker := range []string{"kube-proxy", "kindnet", "calico", "flannel", "cilium", "weave", "kube-router", "antrea", "canal", "aws-node"} {
-			if strings.Contains(strings.ToLower(strings.Join(names, " ")), marker) {
+			if strings.Contains(identity, marker) {
 				return fmt.Errorf("检测到 DaemonSet %s，此入口只支持首次安装且要求关闭 kube-proxy", ds.Metadata.Name)
+			}
+		}
+	}
+	// Kubernetes IPAM needs a Pod CIDR on every node, even before it is Ready.
+	raw, err = kube("get", "nodes", "-o", "json")
+	if err != nil {
+		return fmt.Errorf("读取节点 Pod CIDR: %w", err)
+	}
+	return checkCiliumPodCIDRs(raw)
+}
+
+func checkCiliumPodCIDRs(raw []byte) error {
+	var nodes struct {
+		Items []struct {
+			Metadata struct {
+				Name string `json:"name"`
+			} `json:"metadata"`
+			Spec struct {
+				PodCIDR  string   `json:"podCIDR"`
+				PodCIDRs []string `json:"podCIDRs"`
+			} `json:"spec"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &nodes); err != nil {
+		return fmt.Errorf("解析节点 Pod CIDR: %w", err)
+	}
+	if len(nodes.Items) == 0 {
+		return errors.New("未找到节点，请等待节点注册并分配 Pod CIDR 后重试")
+	}
+	for _, node := range nodes.Items {
+		cidrs := node.Spec.PodCIDRs
+		if len(cidrs) == 0 {
+			cidrs = []string{node.Spec.PodCIDR}
+		}
+		for _, cidr := range cidrs {
+			if _, err := netip.ParsePrefix(cidr); err != nil {
+				return fmt.Errorf("节点 %s 缺少有效的 Pod CIDR，请检查 spec.podCIDR / spec.podCIDRs 后重试", node.Metadata.Name)
 			}
 		}
 	}

@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -116,15 +115,18 @@ func verifyHelm(ctx context.Context, executable, version string) error {
 }
 
 func unpackHelm(data []byte, member, extension string) ([]byte, error) {
-	if extension != ".zip" {
-		files, err := runtimeArchive(data)
+	if extension == ".tar.gz" {
+		files, err := readTarGzipFiles(data, member)
 		if err != nil {
 			return nil, err
 		}
-		if binary := files[path.Base(member)]; len(binary) > 0 {
+		if binary := files[member]; len(binary) > 0 {
 			return binary, nil
 		}
 		return nil, fmt.Errorf("Helm 归档缺少 %s", member)
+	}
+	if extension != ".zip" {
+		return nil, fmt.Errorf("不支持的 Helm 归档格式: %s", extension)
 	}
 	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {

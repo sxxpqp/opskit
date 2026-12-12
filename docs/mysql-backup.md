@@ -109,7 +109,11 @@ stdout 成功输出 v1 JSON 清单，诊断进 stderr；清单记录文件名、
 
 ## S3 与恢复验证
 
-填写顶层所选厂家的 bucket 后自动上传，默认对象为 `mysql/<任务>/backup.sql[.gz]`，远端清单为 `<key>.manifest.json`。默认条件写入禁止覆盖，上传后通过 HEAD 比较长度与 SHA-256 metadata；数据或清单上传失败返回非零，有效本地文件始终保留。`upload_status: verified-metadata` 仅描述数据对象，远端清单失败仍返回非零，不能只看本地该字段判断整个远端任务完成。HEAD 不等于回读验证或恢复证明。
+填写顶层所选厂家的 bucket 后自动上传，默认对象为 `mysql/<任务>/backup.sql[.gz]`，远端清单为 `<key>.manifest.json`。默认条件写入禁止覆盖。上传后通过 HEAD 比较长度与 SHA-256 metadata，完整内容和可恢复性仍需单独验证。
+
+当前源码在数据对象和远端清单都通过 HEAD 校验后，才将本地清单的 `upload_status` 从 `pending` 更新为 `verified-metadata`。任一对象上传或校验失败时，命令返回非零并标记 `failed`。上传中断或无法更新本地清单时可能保留 `pending`。两种状态都保留本地文件，`backup prune` 会保护这些任务。
+
+旧版的 `verified-metadata` 只表示数据对象通过校验。已有清单不会自动更新，清理旧备份前请结合原命令退出码或直接核对远端清单。
 
 恢复只在隔离测试实例中演练。导出带有数据库名称及建库语句，可能写入同名数据库，不应导入生产实例。例如确认目标是专用临时 MySQL 后：
 

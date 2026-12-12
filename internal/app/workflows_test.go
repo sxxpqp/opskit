@@ -97,6 +97,9 @@ func fakeWorkflowTool() {
 			case strings.HasSuffix(args, "version -o json"):
 				fmt.Print(`{"serverVersion":{"gitVersion":"v1.35.0"}}`)
 				os.Exit(0)
+			case strings.HasSuffix(args, "get nodes -o json"):
+				fmt.Print(envOr("OPSKIT_FAKE_CILIUM_NODES", `{"items":[{"metadata":{"name":"worker"},"spec":{"podCIDR":"10.244.1.0/24"}}]}`))
+				os.Exit(0)
 			case strings.Contains(args, "get daemonsets --all-namespaces"):
 				if cilium == "existing" {
 					fmt.Print(`{"items":[{"metadata":{"name":"kindnet"}}]}`)

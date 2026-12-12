@@ -65,6 +65,7 @@ func commandConfig(f *pflag.FlagSet, path string) (fileConfig, error) {
 	c.Install.DownloadDir = resolve(c.Install.DownloadDir)
 	c.OpenEBS.Manifest = resolve(c.OpenEBS.Manifest)
 	c.ArgoCD.Manifest = resolve(c.ArgoCD.Manifest)
+	c.Cilium.Values = resolve(c.Cilium.Values)
 	c.Middleware.Directory = resolve(c.Middleware.Directory)
 	for i := range c.Middleware.Hosts {
 		c.Middleware.Hosts[i].PrivateKeyPath = resolve(c.Middleware.Hosts[i].PrivateKeyPath)

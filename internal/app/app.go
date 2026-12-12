@@ -107,9 +107,9 @@ func newDataCommand(ctx context.Context, command string, out, diag io.Writer) (*
 			if f.NArg() != 1 || s.bucket == "" || s.key == "" {
 				return 2, errors.New("usage: opskit s3 upload --bucket BUCKET --key KEY [flags] FILE")
 			}
-			m, err := inspect(f.Arg(0))
+			m, err := inspectContext(ctx, f.Arg(0))
 			if err != nil {
-				return 1, err
+				return taskError(ctx, err)
 			}
 			if err = s.upload(ctx, f.Arg(0), m.SHA256); err != nil {
 				return 1, err
@@ -160,9 +160,9 @@ func newDataCommand(ctx context.Context, command string, out, diag io.Writer) (*
 		if err = os.Chmod(partial, 0600); err != nil {
 			return 1, err
 		}
-		m, err := inspect(partial)
+		m, err := inspectContext(ctx, partial)
 		if err != nil {
-			return 1, err
+			return taskError(ctx, err)
 		}
 		if m.Size == 0 {
 			return 1, errors.New("empty snapshot")
@@ -170,37 +170,8 @@ func newDataCommand(ctx context.Context, command string, out, diag io.Writer) (*
 		if err = os.Rename(partial, dest); err != nil {
 			return 1, err
 		}
-		m.File = "snapshot.db"
-		m.Upload = "not-requested"
-		manifest := filepath.Join(task, "manifest.json")
-		if s.bucket != "" {
-			m.Upload = "pending"
-			if s.key == "" {
-				s.key = "etcd/" + filepath.Base(task) + "/snapshot.db"
-			}
-			m.Key = s.key
-		}
-		if err = writeManifest(manifest, m); err != nil {
-			return 1, err
-		}
-		if s.bucket != "" {
-			if err = s.upload(ctx, dest, m.SHA256); err != nil {
-				m.Upload = "failed"
-				saveErr := writeManifest(manifest, m)
-				return 5, fmt.Errorf("local backup retained at %s; upload failed: %w; manifest update: %v", dest, err, saveErr)
-			}
-			m.Upload = "verified-metadata"
-			if err = writeManifest(manifest, m); err != nil {
-				return 5, err
-			}
-			s.key += ".manifest.json"
-			mm, e := inspect(manifest)
-			if e != nil {
-				return 5, e
-			}
-			if e = s.upload(ctx, manifest, mm.SHA256); e != nil {
-				return 5, fmt.Errorf("remote manifest failed; local backup retained: %w", e)
-			}
+		if code, err := s.finalizeBackup(ctx, "etcd", dest, &m); err != nil {
+			return code, err
 		}
 		fmt.Fprintln(diag, "Local snapshot:", dest)
 		return 0, json.NewEncoder(out).Encode(m)
@@ -217,7 +188,24 @@ func taskError(ctx context.Context, err error) (int, error) {
 	}
 	return 1, err
 }
+
+type contextReader struct {
+	ctx context.Context
+	src io.Reader
+}
+
+func (r contextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.src.Read(p)
+}
+
 func inspect(path string) (Manifest, error) {
+	return inspectContext(context.Background(), path)
+}
+
+func inspectContext(ctx context.Context, path string) (Manifest, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return Manifest{}, err
@@ -231,27 +219,87 @@ func inspect(path string) (Manifest, error) {
 		return Manifest{}, errors.New("source must be a regular file")
 	}
 	h := sha256.New()
-	n, err := io.Copy(h, f)
+	n, err := io.Copy(h, contextReader{ctx, f})
 	return Manifest{SchemaVersion: 1, File: filepath.Base(path), Size: n, SHA256: hex.EncodeToString(h.Sum(nil)), Created: time.Now().UTC()}, err
 }
+
+func (s storage) finalizeBackup(ctx context.Context, engine, dest string, m *Manifest) (int, error) {
+	task := filepath.Dir(dest)
+	path := filepath.Join(task, "manifest.json")
+	m.File = filepath.Base(dest)
+	m.Upload = "not-requested"
+	if s.bucket != "" {
+		if s.key == "" {
+			s.key = engine + "/" + filepath.Base(task) + "/" + m.File
+		}
+		m.Upload, m.Key = "pending", s.key
+	}
+	if err := writeManifest(path, *m); err != nil {
+		return 1, err
+	}
+	if s.bucket == "" {
+		return 0, nil
+	}
+	uploadFailed := func(object string) (int, error) {
+		if err := ctx.Err(); err != nil {
+			return 5, fmt.Errorf("本地备份保留在 %s，S3 上传中断: %w", dest, err)
+		}
+		m.Upload = "failed"
+		if err := writeManifest(path, *m); err != nil {
+			return 5, fmt.Errorf("本地备份保留在 %s，S3 %s上传或校验失败，更新本地清单失败: %w", dest, object, err)
+		}
+		return 5, fmt.Errorf("本地备份保留在 %s，S3 %s上传或校验失败，请检查目标对象、凭据、权限及连接", dest, object)
+	}
+	if err := s.upload(ctx, dest, m.SHA256); err != nil {
+		return uploadFailed("数据对象")
+	}
+
+	// Keep the on-disk status pending until both remote objects pass HEAD.
+	verified := *m
+	verified.Upload = "verified-metadata"
+	temp, checksum, err := stageManifest(path, verified)
+	if err != nil {
+		return 5, err
+	}
+	defer os.Remove(temp)
+	s.key += ".manifest.json"
+	if err := s.upload(ctx, temp, checksum); err != nil {
+		return uploadFailed("清单")
+	}
+	if err := ctx.Err(); err != nil {
+		return 5, err
+	}
+	if err := os.Rename(temp, path); err != nil {
+		return 5, err
+	}
+	*m = verified
+	return 0, nil
+}
+
 func writeManifest(path string, m Manifest) error {
-	b, err := json.MarshalIndent(m, "", "  ")
+	temp, _, err := stageManifest(path, m)
 	if err != nil {
 		return err
+	}
+	defer os.Remove(temp)
+	return os.Rename(temp, path)
+}
+
+func stageManifest(path string, m Manifest) (string, string, error) {
+	b, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return "", "", err
 	}
 	temp, err := os.CreateTemp(filepath.Dir(path), ".manifest-*")
 	if err != nil {
-		return err
+		return "", "", err
 	}
-	defer os.Remove(temp.Name())
-	if _, err = temp.Write(b); err != nil {
-		temp.Close()
-		return err
+	_, writeErr := temp.Write(b)
+	if err := errors.Join(writeErr, temp.Close()); err != nil {
+		os.Remove(temp.Name())
+		return "", "", err
 	}
-	if err = temp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(temp.Name(), path)
+	return temp.Name(), fmt.Sprintf("%x", sha256.Sum256(b)), nil
 }
 func (s storage) client(ctx context.Context) (*s3.Client, error) {
 	options := []func(*config.LoadOptions) error{config.WithRegion(s.region)}

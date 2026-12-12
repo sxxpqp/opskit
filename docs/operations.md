@@ -69,7 +69,11 @@ opskit backup prune --directory ./data/backups/etcd --dry-run=false
 
 CLI 覆盖 `backup.retention`，缺省保留 7 份且仅选择早于 720 小时的备份。两项条件同时满足才清理，`keep` 至少为 1。按 manifest 的创建时间排序；有效任务须是直接子目录，只有一个 v1 `manifest.json` 和对应 `snapshot.db`／`backup.sql[.gz]`，文件大小与摘要一致。
 
-清理只选择 `not-requested` 或 `verified-metadata` 状态；上传失败、pending、损坏、额外文件、链接、特殊文件和未知格式任务列入 `protected`。`backup verify` 可独立核对上传失败但已完成本地导出的文件。清理不递归删除、不删除远端对象，执行前重新核对内容并持有同根目录清理锁。请使用专用备份目录，并避免在其他进程正在修改这些历史任务时执行清理。
+清理只选择 `not-requested` 或 `verified-metadata` 状态。当前源码的 MySQL 和 etcd 备份在数据对象与远端清单均通过 HEAD 校验后才记录 `verified-metadata`。旧版在数据对象校验后就写入该状态，已有清单不会自动更新，清理历史备份前请核对远端清单或原命令退出码。
+
+上传失败（`failed`）、上传未完成（`pending`）、清单超过 1 MiB、内容损坏、含额外文件、链接、特殊文件或未知格式的任务列入 `protected`，不计入 `keep`。`backup verify` 可独立核对上传失败但已完成本地导出的文件。扫描或校验时可以取消，已完成的删除不会回滚。
+
+清理只删除本地任务目录中的两个已知文件和空目录，执行前重新核对清单与内容，并持有同根目录清理锁。请使用专用备份目录，并避免在其他进程正在修改这些历史任务时执行清理。
 
 备份命令本身不自动清理；可由管理员在定时任务中分别安排备份和清理。文件摘要通过只证明文件完整，不证明 SQL 或快照可恢复。
 

@@ -247,38 +247,8 @@ func backupMySQL(ctx context.Context, o mysqlBackupOptions, s storage, password 
 	if err := os.Rename(dest+".partial", dest); err != nil {
 		return 1, err
 	}
-	m.File = name
-	m.Upload = "not-requested"
-	if s.bucket != "" {
-		if s.key == "" {
-			s.key = "mysql/" + filepath.Base(task) + "/" + name
-		}
-		m.Upload, m.Key = "pending", s.key
-	}
-	manifest := filepath.Join(task, "manifest.json")
-	if err := writeManifest(manifest, m); err != nil {
-		return 1, err
-	}
-	if s.bucket != "" {
-		if err := s.upload(ctx, dest, m.SHA256); err != nil {
-			m.Upload = "failed"
-			if err := writeManifest(manifest, m); err != nil {
-				return 5, fmt.Errorf("本地 MySQL 备份保留在 %s；上传及清单更新失败", dest)
-			}
-			return 5, fmt.Errorf("本地 MySQL 备份保留在 %s；S3 上传或远端校验失败，请检查目标对象、凭据、权限及连接", dest)
-		}
-		m.Upload = "verified-metadata"
-		if err := writeManifest(manifest, m); err != nil {
-			return 5, err
-		}
-		s.key += ".manifest.json"
-		mm, err := inspect(manifest)
-		if err != nil {
-			return 5, err
-		}
-		if err := s.upload(ctx, manifest, mm.SHA256); err != nil {
-			return 5, fmt.Errorf("本地 MySQL 备份保留在 %s；数据对象已通过 metadata 校验，远端清单上传或校验失败", dest)
-		}
+	if code, err := s.finalizeBackup(ctx, "mysql", dest, &m); err != nil {
+		return code, err
 	}
 	fmt.Fprintln(diag, "Local MySQL backup:", dest)
 	return 0, json.NewEncoder(out).Encode(m)
