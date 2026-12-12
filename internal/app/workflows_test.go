@@ -73,6 +73,10 @@ func fakeWorkflowTool() {
 	if name == "helm" {
 		version := os.Getenv("OPSKIT_FAKE_HELM_VERSION")
 		switch {
+		case os.Getenv("OPSKIT_FAKE_CILIUM") != "" && strings.HasPrefix(args, "list "):
+			fmt.Print(`[{"chart":"cilium-1.20.5","status":"deployed"}]`)
+		case os.Getenv("OPSKIT_FAKE_CILIUM") != "" && strings.HasPrefix(args, "get values "):
+			fmt.Print(`{"kubeProxyReplacement":true,"l7Proxy":true}`)
 		case args == "version --short":
 			fmt.Println(version)
 		case strings.Contains(args, "list --all-namespaces"):
@@ -85,6 +89,23 @@ func fakeWorkflowTool() {
 	}
 
 	if name == "kubectl" {
+		if cilium := os.Getenv("OPSKIT_FAKE_CILIUM"); cilium != "" {
+			switch {
+			case strings.HasSuffix(args, "config current-context"):
+				fmt.Print("kind-cilium-lab\n")
+				os.Exit(0)
+			case strings.HasSuffix(args, "version -o json"):
+				fmt.Print(`{"serverVersion":{"gitVersion":"v1.35.0"}}`)
+				os.Exit(0)
+			case strings.Contains(args, "get daemonsets --all-namespaces"):
+				if cilium == "existing" {
+					fmt.Print(`{"items":[{"metadata":{"name":"kindnet"}}]}`)
+				} else {
+					fmt.Print(`{"items":[]}`)
+				}
+				os.Exit(0)
+			}
+		}
 		if os.Getenv("OPSKIT_FAKE_HELM_VERSION") != "" && strings.Contains(args, "get crd -o json") {
 			fmt.Print(`{"items":[]}`)
 			os.Exit(0)
@@ -182,14 +203,14 @@ func envOr(name, value string) string {
 	}
 	return value
 }
-func fakeTools(t *testing.T) string {
+func fakeTools(t *testing.T, extra ...string) string {
 	t.Helper()
 	dir := t.TempDir()
 	exe, e := os.Executable()
 	if e != nil {
 		t.Fatal(e)
 	}
-	for _, name := range []string{"kind", "docker", "kubectl"} {
+	for _, name := range append([]string{"kind", "docker", "kubectl"}, extra...) {
 		if runtime.GOOS == "windows" {
 			name += ".exe"
 		}

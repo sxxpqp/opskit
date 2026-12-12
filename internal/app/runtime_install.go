@@ -29,6 +29,9 @@ type componentDownloadSettings struct {
 }
 
 type runtimeInstallSettings struct {
+	ArgoCD struct {
+		ManifestURL string `yaml:"manifest_url"`
+	} `yaml:"argocd"`
 	OpenEBS struct {
 		OperatorURL  string   `yaml:"operator_url"`
 		SHA256       string   `yaml:"sha256"`
@@ -43,12 +46,16 @@ type runtimeInstallSettings struct {
 		DownloadBase string `yaml:"download_base"`
 		ChecksumURL  string `yaml:"checksum_url"`
 	} `yaml:"go"`
-	Kubeadm    componentDownloadSettings `yaml:"kubeadm"`
-	Kubelet    componentDownloadSettings `yaml:"kubelet"`
-	Etcd       componentDownloadSettings `yaml:"etcd"`
-	CRITools   componentDownloadSettings `yaml:"cri_tools"`
-	Kind       componentDownloadSettings `yaml:"kind"`
-	Kubectl    componentDownloadSettings `yaml:"kubectl"`
+	Kubeadm  componentDownloadSettings `yaml:"kubeadm"`
+	Kubelet  componentDownloadSettings `yaml:"kubelet"`
+	Etcd     componentDownloadSettings `yaml:"etcd"`
+	CRITools componentDownloadSettings `yaml:"cri_tools"`
+	Kind     componentDownloadSettings `yaml:"kind"`
+	Kubectl  componentDownloadSettings `yaml:"kubectl"`
+	Helm     struct {
+		componentDownloadSettings `yaml:",inline"`
+		Version                   string `yaml:"version"`
+	} `yaml:"helm"`
 	Containerd struct {
 		componentDownloadSettings `yaml:",inline"`
 		CompanionMetadataBase     string `yaml:"companion_metadata_base"`

@@ -64,6 +64,7 @@ func commandConfig(f *pflag.FlagSet, path string) (fileConfig, error) {
 	}
 	c.Install.DownloadDir = resolve(c.Install.DownloadDir)
 	c.OpenEBS.Manifest = resolve(c.OpenEBS.Manifest)
+	c.ArgoCD.Manifest = resolve(c.ArgoCD.Manifest)
 	c.Middleware.Directory = resolve(c.Middleware.Directory)
 	for i := range c.Middleware.Hosts {
 		c.Middleware.Hosts[i].PrivateKeyPath = resolve(c.Middleware.Hosts[i].PrivateKeyPath)
@@ -112,6 +113,7 @@ type clusterOptions struct {
 	name, kubeconfig, binary, nodeVersion string
 	workers, port, httpPort, httpsPort    int
 	hostIP                                string
+	cni                                   string
 }
 
 func clusterFlags(f *pflag.FlagSet) *clusterOptions {
@@ -208,12 +210,18 @@ func renderKind(o clusterOptions, installIngress bool) ([]byte, error) {
 		nodes = append(nodes, map[string]any{"role": "worker", "image": "kindest/node:" + o.nodeVersion})
 	}
 	config := map[string]any{"kind": "Cluster", "apiVersion": "kind.x-k8s.io/v1alpha4", "nodes": nodes}
+	networking := map[string]any{}
+	if o.cni == "cilium" {
+		networking["disableDefaultCNI"] = true
+		networking["kubeProxyMode"] = "none"
+		delete(controlPlane, "extraPortMappings")
+	}
 	if o.hostIP != "" {
 		ip, err := netip.ParseAddr(o.hostIP)
 		if err != nil || !ip.Is4() || (!ip.IsGlobalUnicast() && !ip.IsLoopback()) {
 			return nil, errors.New("--host-ip / kind.host_ip 必须是宿主机 IPv4 单播地址")
 		}
-		config["networking"] = map[string]string{"apiServerAddress": o.hostIP}
+		networking["apiServerAddress"] = o.hostIP
 		sans := []string{"127.0.0.1"}
 		if o.hostIP != sans[0] {
 			sans = append(sans, o.hostIP)
@@ -226,6 +234,9 @@ func renderKind(o clusterOptions, installIngress bool) ([]byte, error) {
 	}
 	if len(patches) != 0 {
 		controlPlane["kubeadmConfigPatches"] = patches
+	}
+	if len(networking) != 0 {
+		config["networking"] = networking
 	}
 	return yaml.Marshal(config)
 }
@@ -244,6 +255,7 @@ func newKindCommand(parent context.Context, action string, out, diag io.Writer) 
 		cmd.Example = "  opskit kind create --setup --host-ip 192.168.1.20"
 		f.BoolVar(&dryRun, "dry-run", false, "预览集群和 Ingress 配置，不下载、安装工具或创建集群")
 		f.BoolVar(&setup, "setup", false, "安装缺失的 kind 和 kubectl，并配置节点 containerd 镜像源")
+		f.StringVar(&o.cni, "cni", "kindnet", "节点网络 kindnet 或 cilium；对应 kind.cni")
 		f.StringVar(&o.hostIP, "host-ip", "", "API Server 监听的宿主机 IPv4，并加入证书 SAN")
 		var defaults fileConfig
 		if err := yamlClusterDefaults(&defaults); err != nil {
@@ -272,6 +284,8 @@ func newKindCommand(parent context.Context, action string, out, diag io.Writer) 
 		defer cancel()
 		switch action {
 		case "create":
+			requestedIngress := explicitFlag(f, "ingress") && ingressEnabled || explicitFlag(f, "ingress-verify") && ingressVerify
+			setConfigFlag(f, "cni", c.Kind.CNI)
 			setConfigFlag(f, "host-ip", c.Kind.HostIP)
 			if c.Kind.Ingress.Enabled != nil {
 				setConfigFlag(f, "ingress", strconv.FormatBool(*c.Kind.Ingress.Enabled))
@@ -281,6 +295,19 @@ func newKindCommand(parent context.Context, action string, out, diag io.Writer) 
 			}
 			setConfigFlag(f, "ingress-version", c.Kind.Ingress.Version)
 			setConfigFlag(f, "ingress-download-base", c.Kind.Ingress.DownloadBase)
+			switch o.cni {
+			case "cilium":
+				if requestedIngress {
+					return 2, errors.New("Cilium 模式请在安装 CNI 后使用 opskit cilium enable 配置入口")
+				}
+				if !ciliumServerVersion.MatchString(o.nodeVersion) {
+					return 2, errors.New("Cilium 模式要求 Kubernetes 1.33～1.36，请指定兼容的 --version")
+				}
+				ingressEnabled = false
+			case "kindnet":
+			default:
+				return 2, errors.New("--cni 须为 kindnet 或 cilium")
+			}
 			var ingressSource string
 			if ingressEnabled {
 				ingressSource, err = kindIngressSource(o.nodeVersion, ingressVersion, ingressDownloadBase)
@@ -293,7 +320,11 @@ func newKindCommand(parent context.Context, action string, out, diag io.Writer) 
 				return 1, err
 			}
 			fmt.Fprintf(out, "kind create: %s; Kubernetes %s; workers=%d; kubeconfig=%s\n", o.name, o.nodeVersion, o.workers, o.kubeconfig)
-			fmt.Fprintf(out, "Ingress 端口: 0.0.0.0:%d → control-plane:80，0.0.0.0:%d → control-plane:443\n", o.httpPort, o.httpsPort)
+			if o.cni == "cilium" {
+				fmt.Fprintln(out, "Cilium 模式：关闭默认 CNI 和 kube-proxy，入口在安装 Cilium 后配置。")
+			} else {
+				fmt.Fprintf(out, "Ingress 端口: 0.0.0.0:%d → control-plane:80，0.0.0.0:%d → control-plane:443\n", o.httpPort, o.httpsPort)
+			}
 			if ingressEnabled {
 				fmt.Fprintf(out, "Ingress NGINX %s 清单: %s\n", ingressVersion, ingressSource)
 				if ingressVerify {
@@ -302,7 +333,9 @@ func newKindCommand(parent context.Context, action string, out, diag io.Writer) 
 					fmt.Fprintln(out, "Ingress HTTP/HTTPS 自动验证已关闭。")
 				}
 			}
-			fmt.Fprintf(out, "KS 控制台端口: 0.0.0.0:%d → control-plane:30880\n", o.port)
+			if o.cni != "cilium" {
+				fmt.Fprintf(out, "KS 控制台端口: 0.0.0.0:%d → control-plane:30880\n", o.port)
+			}
 			if dryRun {
 				if _, err = out.Write(config); err != nil {
 					return 1, err
@@ -377,13 +410,21 @@ func newKindCommand(parent context.Context, action string, out, diag io.Writer) 
 			if err = os.MkdirAll(filepath.Dir(o.kubeconfig), 0700); err != nil {
 				return 1, err
 			}
-			if err = commandRun(ctx, config, out, diag, o.binary, "create", "cluster", "--name", o.name, "--config", "-", "--kubeconfig", o.kubeconfig, "--retain", "--wait", "180s"); err != nil {
+			wait := "180s"
+			if o.cni == "cilium" {
+				wait = "0s"
+			}
+			if err = commandRun(ctx, config, out, diag, o.binary, "create", "cluster", "--name", o.name, "--config", "-", "--kubeconfig", o.kubeconfig, "--retain", "--wait", wait); err != nil {
 				return 1, err
 			}
 			if setup {
 				if err = mirrorKindNodes(ctx, o.name, o.binary, c.Mirrors.Containerd, true, out, diag); err != nil {
 					return 1, fmt.Errorf("集群已创建，配置镜像源失败，可用 opskit mirror containerd --kind %s 重试：%w", o.name, err)
 				}
+			}
+			if o.cni == "cilium" {
+				fmt.Fprintf(out, "安装 CNI: opskit cilium install --kubeconfig %q --api-host %s-control-plane\n", o.kubeconfig, o.name)
+				return 0, nil
 			}
 			if err = commandRun(ctx, nil, out, diag, kubectl, o.kubeArgs("wait", "--for=condition=Ready", "nodes", "--all", "--timeout=180s")...); err != nil {
 				return 1, err

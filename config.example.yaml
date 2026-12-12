@@ -20,9 +20,14 @@ openebs:
   manifest: ""  # 可选，本地 Operator 清单；不改写，仅支持 openebs namespace 的 NDM + Local PV 配置
   set_default: false  # 为 KubeSphere 3.4.1 准备存储时设为 true，或 install 加 --set-default；有其他默认类时拒绝
 
+argocd:
+  manifest: ""  # 可选，argocd namespace 的 v2.14.21 非 HA 本地清单
+
 # 工具与运行时安装；默认执行，--dry-run 仅预览。运行时要求 Linux systemd，不覆盖已有运行时。
 # URL 仅用于安装文件；容器镜像源仍统一由 mirrors 管理。
 install:
+  argocd:
+    manifest_url: https://raw.githubusercontent.com/argoproj/argo-cd/v2.14.21/manifests/install.yaml  # --manifest-url / ARGOCD_MANIFEST_URL
   openebs:
     # 官方 3.x Operator 固定提交；安装与卸载共用，覆盖 NDM 和 Local PV。
     operator_url: https://nexus.ihome.sxxpqp.top:8443/repository/raw-githubusercontent/openebs/charts/4143c90d07948b84024a7a00c790ce1449e244e1/openebs-operator.yaml
@@ -52,6 +57,9 @@ install:
     download_base: https://nexus.ihome.sxxpqp.top:8443/repository/kubernetes-binaries  # KUBECTL_DOWNLOAD_BASE / --kubectl-download-base
     # 可换官方 https://dl.k8s.io/release 或阿里云/OSS 自建镜像的兼容根地址。
     # 必须同时提供 <version>/bin/<os>/<arch>/kubectl[.exe] 和追加 .sha256 的校验文件。
+  helm:
+    version: v3.19.4
+    download_base: https://get.helm.sh  # HELM_DOWNLOAD_BASE / helm install --helm-download-base
   download_dir: ""  # 所有组件共用；默认 ~/.opskit/downloads；完整文件校验后复用，k8s download 创建独立任务目录
   # Docker 安装自动持久化并应用 inotify 最小限额：instances=8192 / watches=524288，保留更高值。
   docker:
@@ -182,7 +190,16 @@ k8s:
     nodeBinaries: {}  # 非 Linux 管理机或异构节点，填 {amd64: /path/opskit_linux_amd64, arm64: /path/opskit_linux_arm64}
 
 # kind 测试集群，不会连接或覆盖现有生产集群。
+cilium:
+  version: 1.20.5
+  chart_repo: https://nexus.ihome.sxxpqp.top:8443/repository/cilium-helm/  # Helm Proxy，上游 https://helm.cilium.io/
+  gateway_crds_url: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/kubernetes-sigs/gateway-api/releases/download/v1.6.3/standard-install.yaml
+  api_host: ""  # kind 填 <集群名>-control-plane；生产填节点可达的 API 地址
+  api_port: "6443"
+  values: ""  # 可选 Helm values 文件，相对于此配置文件
+
 kind:
+  cni: kindnet  # cilium 会关闭默认 CNI 和 kube-proxy，交由 cilium install 接续
   version: v0.17.0
   kubernetes:
     version: v1.24.7

@@ -120,11 +120,17 @@ func TestS3ConditionalAndVerification(t *testing.T) {
 
 func TestBackupFailureDoesNotLeakEtcdStderr(t *testing.T) {
 	exe, err := os.Executable()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("OPSKIT_FAKE_ETCD", "1")
 	t.Setenv("OPSKIT_FAKE_FAIL", "1")
 	var out bytes.Buffer
 	code, runErr := Run(context.Background(), []string{"etcd", "backup", "--etcdctl", exe, "--directory", t.TempDir()}, &out, &out, "test")
-	if code == 0 || runErr == nil { t.Fatalf("expected failure, got code=%d err=%v", code, runErr) }
-	if strings.Contains(out.String()+runErr.Error(), "sensitive-test-password") { t.Fatal("etcdctl stderr leaked into diagnostics") }
+	if code == 0 || runErr == nil {
+		t.Fatalf("expected failure, got code=%d err=%v", code, runErr)
+	}
+	if strings.Contains(out.String()+runErr.Error(), "sensitive-test-password") {
+		t.Fatal("etcdctl stderr leaked into diagnostics")
+	}
 }

@@ -97,10 +97,13 @@ func newRootCommand(ctx context.Context, out, diag io.Writer, version string) (*
 	groups := map[string]*cobra.Command{}
 	for _, item := range []struct{ name, short string }{
 		{"openebs", "安装或卸载 OpenEBS 3.x Operator"},
+		{"argocd", "安装 Argo CD"},
 		{"backup", "校验本地备份及按保留策略清理"},
 		{"bundle", "组件、镜像及系统包离线归档"},
 		{"middleware", "部署与检查高可用中间件"},
 		{"kubeblocks", "安装 Operator 并部署 Kubernetes 高可用中间件"},
+		{"helm", "安装 Helm CLI"},
+		{"cilium", "安装 Cilium 并启用 Ingress 或 Gateway API"},
 		{"config", "生成配置模板"}, {"go", "安装 Go 并设置 GOPROXY"}, {"k8s", "下载组件、检查或部署 Kubernetes"}, {"calico", "独立安装 Calico 网络插件"}, {"kubeadm", "安装工具、准备节点、初始化或加入集群"}, {"kubectl", "安装 Kubernetes 客户端"}, {"docker", "安装 Docker"}, {"cri-dockerd", "安装 cri-dockerd"}, {"containerd", "安装 containerd、runc 和 CNI plugins"}, {"kind", "安装 kind 或管理测试集群"}, {"mirror", "设置镜像源或代理"}, {"kubesphere", "安装 KubeSphere"}, {"etcd", "备份或检查 etcd"}, {"mysql", "MySQL 逻辑备份与可选 S3 上传"}, {"s3", "上传文件或检查 S3"},
 	} {
 		long := commandGroupHelp[item.name]
@@ -156,7 +159,11 @@ func newRootCommand(ctx context.Context, out, diag io.Writer, version string) (*
 		{"calico", "在 kubeadm 集群独立安装 Calico", func() (*cobra.Command, error) { return newCalicoInstallCommand(ctx, out, diag) }},
 		{"openebs", "通过固定 Operator 清单安装 NDM 和 Local PV", func() (*cobra.Command, error) { return newOpenEBSCommand(ctx, "install", out, diag) }},
 		{"openebs", "检查存储依赖并卸载 Operator 组件", func() (*cobra.Command, error) { return newOpenEBSCommand(ctx, "uninstall", out, diag) }},
+		{"argocd", "在现有 Kubernetes 集群安装 Argo CD", func() (*cobra.Command, error) { return newArgoCDInstallCommand(ctx, out) }},
 		{"kubectl", "安装指定版本 kubectl", func() (*cobra.Command, error) { return newKubectlInstallCommand(ctx, out, diag) }},
+		{"helm", "安装指定版本 Helm", func() (*cobra.Command, error) { return newHelmInstallCommand(ctx, out, diag) }},
+		{"cilium", "首次安装 Cilium 和 Hubble", func() (*cobra.Command, error) { return newCiliumCommand(ctx, "install", out, diag) }},
+		{"cilium", "为现有 Cilium 启用 Ingress 或 Gateway API", func() (*cobra.Command, error) { return newCiliumCommand(ctx, "enable", out, diag) }},
 		{"kind", "安装指定版本 kind", func() (*cobra.Command, error) { return newKindInstallCommand(ctx, out, diag) }},
 		{"kubesphere", "安装 KubeSphere 并等待服务就绪", func() (*cobra.Command, error) { return newKubeSphereCommand(ctx, out, diag) }},
 	} {

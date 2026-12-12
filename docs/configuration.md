@@ -254,11 +254,87 @@ kind 安装优先复用 PATH 中已有且可写的目录：先检查各平台常
 
 `kind create` 默认执行创建，版本仍由 `kind.kubernetes.version` 或 CLI `--version` 指定；`--dry-run` 仅输出配置，不检查外部工具、不调用 Docker/kind/kubectl。实际创建前继续检查依赖、Docker、kind 工具版本及同名集群；已有集群不会删除或覆盖。创建命令不接受旧 `--apply`，删除集群默认执行，集群名按 `--name` > `OPSKIT_KIND_NAME` > `kind.name` > 默认值解析，无需重复确认名称，`--dry-run` 仅预览。
 
+## Cilium 安装
+
+此入口支持 Cilium 1.20.x 和 Kubernetes 1.33～1.36。测试和生产共用 `cilium install`。首次安装要求未部署其他 CNI、已关闭 kube-proxy、节点已分配 Pod CIDR，并能直接访问指定的 API Server。已有 CNI 的集群应执行对应的迁移流程。
+
+```yaml
+cilium:
+  version: 1.20.5
+  chart_repo: https://nexus.ihome.sxxpqp.top:8443/repository/cilium-helm/
+  gateway_crds_url: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/kubernetes-sigs/gateway-api/releases/download/v1.6.3/standard-install.yaml
+  api_host: ""
+  api_port: "6443"
+  values: ""
+```
+
+`chart_repo` 是 Nexus `helm (proxy)` 仓库 URL，上游为 `https://helm.cilium.io/`。Chart 仓库与 CRD 下载地址均可通过 YAML 或对应 CLI 参数覆盖。Gateway CRD 通过统一下载缓存保存。节点本身还需能拉取 Cilium、Envoy 和 Hubble 镜像，使用内部镜像时可通过 `--values` 或 `cilium.values` 传入 Chart 镜像配置。YAML 中的 values 文件路径相对于配置文件。
+
+1. **准备测试集群**。先安装支持 Kubernetes 1.35 的 kind 和对应 kubectl，再创建 Lab 集群。生产跳到第二步，指定生产 kubeconfig。
+
+   ```bash
+   opskit kind install --version v0.31.0
+   opskit kubectl install --version v1.35.0
+   opskit kind create --name cilium-lab --version v1.35.0 --cni cilium \
+     --kubeconfig ./cilium-lab.kubeconfig
+   ```
+
+   `--cni cilium` 可写成 `kind.cni: cilium`。此模式关闭 kindnet 和 kube-proxy，先交还控制权以安装 CNI。默认 kind 的 Ingress NGINX、宿主端口映射及节点 Ready 等待由此流程跳过。
+
+2. **安装 Cilium**。使用独立 kubeconfig，生产将 API 主机和端口换为所有节点可达的 API Server 或负载均衡端点。Helm 使用 kube-proxy replacement、Kubernetes IPAM、Hubble Relay/UI 和 Ingress 控制器（默认开启，`shared` 模式 + `NodePort` 入口）。`l7Proxy=true` 同时部署 `cilium-envoy` DaemonSet。安装完成后等待节点与 CoreDNS 就绪。
+
+   ```bash
+   opskit helm install
+   opskit cilium install --kubeconfig ./cilium-lab.kubeconfig \
+     --api-host cilium-lab-control-plane
+   ```
+
+3. **开启入口**。`cilium install` 已默认启用 Ingress 控制器；升级前安装的 Release 或需要 Gateway API 时，用 `enable` 补齐。命令使用已安装的同一 Chart 版本并保留当前 Helm values；Gateway 先应用标准 CRD，再升级 Helm Release。`enable gateway` 会为每个 Gateway 生成 LoadBalancer Service，集群需有 LB 实现或 Cilium LB IPAM 地址池，否则 Gateway 保持 `PROGRAMMED=False`。
+
+   ```bash
+   opskit cilium enable ingress --kubeconfig ./cilium-lab.kubeconfig
+   # 或开启 Gateway API
+   opskit cilium enable gateway --kubeconfig ./cilium-lab.kubeconfig
+   ```
+
+   控制器启用后，业务侧创建使用 `cilium` 类的 Ingress，或创建 Gateway 和 HTTPRoute。外部访问默认走 `kube-system/cilium-ingress` 的 NodePort；集群提供 LoadBalancer 时可覆盖入口 Service 类型。每步可加 `--dry-run` 查看目标和计划。
+
+## Helm 安装
+
+`opskit helm install` 将 Helm CLI 安装到本机。用 `--dry-run` 预览归档地址，或用 `--version` 指定与目标 Kubernetes 版本兼容的 Helm。
+
+```yaml
+install:
+  helm:
+    version: v3.19.4
+    download_base: https://get.helm.sh
+```
+
+版本优先级为 `--version` > `install.helm.version` > 模板默认值。下载源优先级为 `--helm-download-base` > `HELM_DOWNLOAD_BASE` > `install.helm.download_base` > 模板默认值。镜像源须提供 `helm-<version>-<os>-<arch>.tar.gz`（Windows 为 `.zip`）及同名追加 `.sha256sum` 的校验文件。安装使用统一下载缓存（`install.download_dir` 或 `--download-dir`），验证归档 SHA-256 和 Helm 实际版本后放入可写的 PATH 目录。`--link-dir` 可覆盖最终目录。
+
 ## kubectl 安装（v0.1.15）
 
 OpenEBS 的 Operator 安装入口为 `opskit openebs install`。下载地址与摘要读取 `install.openebs.operator_url`／`sha256`，统一缓存读取 `install.download_dir`；`openebs.manifest` 可指定本地文件，`openebs.set_default` 控制是否显式设置默认存储类。参数、优先级和安装边界见[OpenEBS 指南](openebs.md)。
 
 `install.openebs.fallback_urls` 为备用完整地址列表，默认保留 Nexus。主源下载失败或 60 秒超时后顺序回退，重复地址去重，`[]` 关闭备用；所有尝试共享总超时及同一 SHA-256，摘要不匹配不切换。
+
+### Argo CD
+
+`opskit argocd install` 使用 v2.14.21 官方非 HA 清单，固定安装到 `argocd` 命名空间。安装前检查 Kubernetes API Server 为 1.28～1.31，安装账号需有权创建 CRD 和集群级 RBAC。v2.14 已结束维护。 [官方测试矩阵](https://argo-cd.readthedocs.io/en/release-3.0/operator-manual/tested-kubernetes-versions/) · [发布说明](https://github.com/argoproj/argo-cd/releases/tag/v2.14.21)
+
+- `--kubeconfig` 和 `--context` 选择目标，默认使用 kubectl 的 kubeconfig 和当前 context。执行时固定该 context。
+- `--manifest-url`、`ARGOCD_MANIFEST_URL` 和 `install.argocd.manifest_url` 按此顺序覆盖模板默认地址。下载复用 `install.download_dir`，默认 `~/.opskit/downloads`。
+- `--manifest` 或 `argocd.manifest` 优先使用本地清单。配置中的相对路径以配置文件所在目录为准。替代清单应使用相同版本、命名空间和工作负载名称。
+- `--dry-run` 仅检查本地输入并显示来源，不下载或连接集群。`--timeout` 默认 15 分钟，覆盖预检、下载、提交和等待。等待失败后，已提交资源仍会保留。
+
+安装完成后，使用相同的 kubeconfig 和 context 执行以下命令。浏览器访问 [https://localhost:8080](https://localhost:8080)，用 `admin` 和初始密码登录，随后修改密码。
+
+```bash
+argocd admin initial-password -n argocd
+kubectl -n argocd port-forward svc/argocd-server 8080:443
+```
+
+`argocd admin initial-password` 需要单独安装 Argo CD CLI。也可直接从 `argocd-initial-admin-secret` 的 `password` 字段读取并 Base64 解码。 [官方登录步骤](https://argo-cd.readthedocs.io/en/release-2.14/getting_started/)
 
 `opskit kubectl`、`opskit kubectl -h`、`opskit kubectl --help` 显示说明；`opskit kubectl install -h/--help` 显示全部参数。帮助不依赖配置或外部工具。
 

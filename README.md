@@ -108,6 +108,9 @@ opskit k8s create --dry-run
 opskit k8s create
 opskit kubectl install --version v1.24.7
 opskit go install --version 1.26.2
+opskit helm install --version v3.19.4
+opskit argocd install --kubeconfig ./prod.kubeconfig
+opskit cilium install --kubeconfig ./prod.kubeconfig --api-host 10.0.0.10 --api-port 6443
 opskit mirror containerd --dry-run
 opskit etcd check --timeout 30s
 opskit s3 check --timeout 15s
@@ -236,6 +239,7 @@ Calico 独立入口沿用 v3.26.5 / Kubernetes 1.24～1.28 边界，核对实际
 ```sh
 opskit go install --version 1.26.2
 opskit kubectl install --version v1.24.7
+opskit helm install --version v3.19.4
 opskit kind install --version v0.17.0
 # 以下运行时路线按需选择，不要在同一节点重复安装
 opskit containerd install --version v1.7.28
@@ -245,6 +249,7 @@ opskit cri-dockerd install --version v0.4.7
 ```
 
 - Go 安装完整 SDK，校验发布 SHA-256 和实际版本，将 SDK 的 bin 加入 PATH，go／gofmt 使用实体文件，并设置 `mirrors.go` 中的 GOPROXY。
+- Helm 安装官方二进制并校验 SHA-256，与 kubectl／kind 共用暂存目录、实体命令目录和 PATH 检查，默认版本 `v3.19.4`。
 - kind／kubectl 支持校验暂存目录、实体命令目录和 PATH 检查；所有平台均移动实体文件，Unix 权限为 `0755`。Go／kubectl／kind 各自支持的平台以命令帮助为准；kind 不支持 Windows ARM64。
 - 运行时安装要求 Linux + systemd，拒绝覆盖已有运行时；Docker 支持官方脚本和静态包。Docker 安装会配置 inotify 最低限额，保留更高值。
 - 独立运行时安装与 `k8s create` 的职责不同：主机网络准备、Calico 和集群初始化由部署流程处理。
@@ -287,6 +292,25 @@ opskit kubesphere install --version v3.4.1 --kind kubesphere-341
 kind、kubectl 校验成功后将实体文件移入 PATH 命令目录（Linux root 通常为 `/usr/local/bin`），设置 `0755` 权限，不创建软链接。`--bin-dir` 为校验暂存目录，`--link-dir` 指定最终目录；重新安装可替换 opskit 管理的旧软链接。Go 保留完整 SDK 并将其 `bin` 加入 PATH，go/gofmt 设置 `0755`；root 默认安装到 `/usr/local/lib/opskit/go/go<版本>`，Go 的 `--link-dir` 已移除，使用 `--install-dir` 指定完整 SDK 位置。
 
 安装 kind 时会检查 PATH 中的 kubectl 和 Docker，缺少时给出安装指引，kind 自身仍可先安装。kubectl 提示使用配置的 `kind.kubernetes.version`（有配置时）；例如 `opskit kubectl install --version v1.24.7`。Linux 的 Docker 可通过 `sudo opskit docker install` 安装（用 `--help` 查看版本等参数），Windows/macOS 可使用 Docker Desktop 的 Linux 容器。常规创建流程缺少 kubectl、Docker 或 kind 时会返回依赖安装指引；自定义 kind 路径不可用时会显示该路径，并提示通过 `--kind-bin` 修正。Docker 不可用时提示启动并用 `docker info` 检查，保留原始错误便于排查。`kind create --dry-run` 不要求已安装这些工具。
+
+## Cilium 网络与入口
+
+```sh
+opskit cilium install --kubeconfig ./prod.kubeconfig \
+  --context kubernetes-admin@kubernetes --api-host 10.0.0.10 --api-port 6443
+opskit cilium enable ingress --kubeconfig ./prod.kubeconfig
+opskit cilium enable gateway --kubeconfig ./prod.kubeconfig
+```
+
+`cilium install` 使用固定 Chart 版本完成 kube-proxy replacement、Kubernetes IPAM、Hubble Relay/UI，并默认开启 Ingress 控制器（`shared` 模式 + `NodePort` 入口），`l7Proxy=true` 同时部署 `cilium-envoy` DaemonSet。安装前要求 Kubernetes 1.33～1.36，且集群没有既有 CNI 或 kube-proxy DaemonSet；kind 测试集群用 `--cni cilium` 创建可跳过 kindnet、kube-proxy 和默认 Ingress NGINX。`enable` 复用已安装 Release 的 Chart 版本和 values，只追加 Ingress 或 Gateway API 开关。Gateway API 会为每个 Gateway 生成 LoadBalancer Service，需集群提供 LB 实现或 Cilium LB IPAM 地址池，否则 Gateway 保持 `PROGRAMMED=False`。参数、验证方法和限制见 [Cilium 安装与入口](docs/cilium.md)。
+
+## Argo CD
+
+```sh
+opskit argocd install --kubeconfig ./prod.kubeconfig
+```
+
+在 Kubernetes 1.28～1.31 安装 Argo CD v2.14.21 非 HA 清单，使用固定 `argocd` 命名空间，等待三个 CRD `Established` 和核心工作负载就绪。可用 `--manifest` 指定本地清单，或用 `--manifest-url` 覆盖下载地址。
 
 ## 高可用中间件（v0.1.15）
 
@@ -407,6 +431,8 @@ v0.1.15 的组件独立下载、SSH 预检、状态查询、Calico 独立安装�
 - [x] OpenEBS 3.x Operator 单节点安装、Hostpath PVC 供给与重建 Pod 后的数据读回（[记录](docs/openebs.md#实际验证2026-10-24)）
 - [x] Vagrant 两节点 v1.24.7/containerd v1.7.28 部署与重跑、跨节点 DNS／Service／双向 Pod 通信和网络策略（[记录](docs/validation-2026-10-28.md)）
 - [ ] Kind Ingress NGINX 的真实集群 HTTP／HTTPS 连通性验收
+- [x] kind 三节点 v1.33.4 上 Cilium 1.20.5 的 kube-proxy replacement、Envoy 自动部署、Ingress NodePort 三节点连通，以及 Gateway API 启用与 LB IPAM 地址分配（[记录](docs/cilium.md)）
+- [ ] Cilium 在真实 kubeadm 集群的安装，以及 Gateway API 对接外部 LoadBalancer 验收
 - [ ] 其他版本、架构与更大规模集群验收
 - [ ] Kubernetes 控制平面 HA、升级和集群删除能力
 - [x] MySQL／Redis／MinIO 的 Docker 节点故障、入口切换与完整停机后数据恢复验证（[记录](docs/middleware-validation-2026-10-28.md)）
@@ -425,11 +451,13 @@ v0.1.15 的组件独立下载、SSH 预检、状态查询、Calico 独立安装�
 
 ## 近期更新
 
+待发布变更新增 `opskit helm install` 与 `opskit argocd install`：Helm 校验官方二进制 SHA-256 后移入 PATH 命令目录，Argo CD 固定 v2.14.21 非 HA 清单并等待 CRD 与工作负载就绪。新增 `opskit cilium install/enable`，默认开启 Ingress 控制器（`shared` + `NodePort`），并可通过 `enable gateway` 安装 Gateway API CRD 后开启控制器。
+
 待发布变更新增 OpenEBS 3.x Operator 卸载命令，支持只读预览和存储依赖检查。KubeBlocks 部署支持默认 StorageClass 和自动创建业务 namespace，安装兼容 Helm 4。KubeBlocks 安装文件默认通过 Nexus 下载。
 
 待发布变更包含 Kind Ingress HTTP／HTTPS 验证，可单独运行或在创建时开启。独立安装 containerd 时，可按指定的上游发布标签解析 runc 和 CNI plugins 版本。
 
-当前代码包含 MinIO 签名版本清单、CI 发布作业、显式自更新，以及公共 PATH 程序权限统一为 `0755`；发布工具修复和真实 MinIO 同步状态见自更新指南，正式版本以下方实际 Release 为准。
+当前代码包含 MinIO 签名版本清单、CI 发布作业、显式自更新，以及公共 PATH 程序权限统一为 `0755`；发布工具修复和真实 MinIO 同步状态见自更新指南，正式版本以下方实际 Release 为准。`opskit update` 默认写入 PATH 可见目录：当前程序已在 PATH 中则原地替换，否则落到平台默认 PATH 目录（root 为 `/usr/local/bin`），并提示旧副本位置便于清理。
 
 | 功能版本 | 变化 |
 |---|---|
