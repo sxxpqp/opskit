@@ -296,13 +296,16 @@ kind、kubectl 校验成功后将实体文件移入 PATH 命令目录（Linux ro
 ## Cilium 网络与入口
 
 ```sh
+opskit cilium install --kubeconfig ./cilium-lab.kubeconfig \
+  --api-host cilium-lab-control-plane
+opskit cilium enable gateway --kubeconfig ./cilium-lab.kubeconfig
+
 opskit cilium install --kubeconfig ./prod.kubeconfig \
   --context kubernetes-admin@kubernetes --api-host 10.0.0.10 --api-port 6443
-opskit cilium enable ingress --kubeconfig ./prod.kubeconfig
 opskit cilium enable gateway --kubeconfig ./prod.kubeconfig
 ```
 
-`cilium install` 使用固定 Chart 版本完成 kube-proxy replacement、Kubernetes IPAM、Hubble Relay/UI，并默认开启 Ingress 控制器（`shared` 模式 + `NodePort` 入口），`l7Proxy=true` 同时部署 `cilium-envoy` DaemonSet。安装前要求 Kubernetes 1.24 及以上，且集群没有既有 CNI 或 kube-proxy DaemonSet；kind 测试集群用 `--cni cilium` 创建可跳过 kindnet、kube-proxy 和默认 Ingress NGINX。`enable` 复用已安装 Release 的 Chart 版本和 values，只追加 Ingress 或 Gateway API 开关。Gateway API 会为每个 Gateway 生成 LoadBalancer Service，需集群提供 LB 实现或 Cilium LB IPAM 地址池，否则 Gateway 保持 `PROGRAMMED=False`。参数、验证方法和限制见 [Cilium 安装与入口](docs/cilium.md)。
+`cilium install` 使用固定 Chart 版本完成 kube-proxy replacement、Kubernetes IPAM、Hubble Relay/UI，并默认开启 Ingress 控制器（`shared` 模式 + `NodePort` 入口），`l7Proxy=true` 同时部署 `cilium-envoy` DaemonSet。安装前要求 Kubernetes 1.24 及以上，且集群没有既有 CNI 或 kube-proxy DaemonSet；kind 测试集群用 `--cni cilium` 创建可跳过 kindnet、kube-proxy 和默认 Ingress NGINX。`enable` 复用已安装 Release 的 Chart 版本和 values，只追加 Ingress 或 Gateway API 开关。Gateway API 会为每个 Gateway 生成 LoadBalancer Service，需集群提供 LB 实现或 Cilium LB IPAM 地址池，否则 Gateway 保持 `PROGRAMMED=False`。kind 与标准集群的准备、入口地址来源和验证方式见 [Cilium 安装与入口](docs/cilium.md)。
 
 ## Argo CD
 
