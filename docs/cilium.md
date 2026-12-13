@@ -1,6 +1,6 @@
 # Cilium 操作手册
 
-测试环境用 kind 准备集群。生产环境从第二步开始，使用自己的 kubeconfig、API Server 端点和 Helm values。当前入口支持 Cilium 1.20.x 和 Kubernetes 1.33～1.36，适用于未安装 CNI、关闭 kube-proxy 且已为节点分配 Pod CIDR 的集群。
+测试环境用 kind 准备集群。生产环境从第二步开始，使用自己的 kubeconfig、API Server 端点和 Helm values。当前入口支持 Cilium 1.20.x 和 Kubernetes 1.24 及以上，适用于未安装 CNI、关闭 kube-proxy 且已为节点分配 Pod CIDR 的集群。
 
 ## 1. 创建 kind 测试集群
 
@@ -63,7 +63,9 @@ kubectl --kubeconfig ./cilium-lab.kubeconfig get gatewayclass
 kubectl --kubeconfig ./cilium-lab.kubeconfig get gateway,httproute -A
 ```
 
-标准 CRD 清单同时包含 `ValidatingAdmissionPolicy` 等非 CRD 对象，这些对象没有 `Established` 条件；opskit 只等待清单中的 CRD 建立完成，避免等待一直挂到超时。
+标准 CRD 清单同时包含 `ValidatingAdmissionPolicy` 等非 CRD 对象，这些对象没有 `Established` 条件；opskit 先只应用清单中的 CRD 并等待建立完成，再逐个应用其余对象，目标集群不支持的类型（如 Kubernetes 1.24 没有 `ValidatingAdmissionPolicy`）会跳过并提示，避免整份清单失败。
+
+Kubernetes 1.26 以下同理不支持 Cilium Chart 自带的 `gateway.cilium.io` 校验策略，而该策略与 GatewayClass 由同一个 `gatewayAPI.gatewayClass.create` 开关控制。此时 opskit 关闭 Chart 的 GatewayClass 渲染并自行创建 `cilium` GatewayClass（已存在则跳过），保证低版本集群也能完成启用。
 
 Gateway API 为每个 Gateway 生成 `cilium-gateway-<名称>` 的 LoadBalancer Service，因此需要集群能给出外部地址，否则 Gateway 保持 `PROGRAMMED=False`。可选方案：
 

@@ -302,7 +302,7 @@ opskit cilium enable ingress --kubeconfig ./prod.kubeconfig
 opskit cilium enable gateway --kubeconfig ./prod.kubeconfig
 ```
 
-`cilium install` 使用固定 Chart 版本完成 kube-proxy replacement、Kubernetes IPAM、Hubble Relay/UI，并默认开启 Ingress 控制器（`shared` 模式 + `NodePort` 入口），`l7Proxy=true` 同时部署 `cilium-envoy` DaemonSet。安装前要求 Kubernetes 1.33～1.36，且集群没有既有 CNI 或 kube-proxy DaemonSet；kind 测试集群用 `--cni cilium` 创建可跳过 kindnet、kube-proxy 和默认 Ingress NGINX。`enable` 复用已安装 Release 的 Chart 版本和 values，只追加 Ingress 或 Gateway API 开关。Gateway API 会为每个 Gateway 生成 LoadBalancer Service，需集群提供 LB 实现或 Cilium LB IPAM 地址池，否则 Gateway 保持 `PROGRAMMED=False`。参数、验证方法和限制见 [Cilium 安装与入口](docs/cilium.md)。
+`cilium install` 使用固定 Chart 版本完成 kube-proxy replacement、Kubernetes IPAM、Hubble Relay/UI，并默认开启 Ingress 控制器（`shared` 模式 + `NodePort` 入口），`l7Proxy=true` 同时部署 `cilium-envoy` DaemonSet。安装前要求 Kubernetes 1.24 及以上，且集群没有既有 CNI 或 kube-proxy DaemonSet；kind 测试集群用 `--cni cilium` 创建可跳过 kindnet、kube-proxy 和默认 Ingress NGINX。`enable` 复用已安装 Release 的 Chart 版本和 values，只追加 Ingress 或 Gateway API 开关。Gateway API 会为每个 Gateway 生成 LoadBalancer Service，需集群提供 LB 实现或 Cilium LB IPAM 地址池，否则 Gateway 保持 `PROGRAMMED=False`。参数、验证方法和限制见 [Cilium 安装与入口](docs/cilium.md)。
 
 ## Argo CD
 
@@ -432,6 +432,7 @@ v0.1.15 的组件独立下载、SSH 预检、状态查询、Calico 独立安装�
 - [x] Vagrant 两节点 v1.24.7/containerd v1.7.28 部署与重跑、跨节点 DNS／Service／双向 Pod 通信和网络策略（[记录](docs/validation-2026-10-28.md)）
 - [ ] Kind Ingress NGINX 的真实集群 HTTP／HTTPS 连通性验收
 - [x] kind 三节点 v1.33.4 上 Cilium 1.20.5 的 kube-proxy replacement、Envoy 自动部署、Ingress NodePort 三节点连通，以及 Gateway API 启用与 LB IPAM 地址分配（[记录](docs/cilium.md)）
+- [x] kind 三节点 v1.24.7 上 Cilium 1.20.5 的 Ingress 链路与 Gateway API 启用（低版本跳过 `ValidatingAdmissionPolicy` 并自建 GatewayClass），Gateway/HTTPRoute 经 LB IPAM 地址验证 Pod 内与跨节点 NodePort 访问
 - [ ] Cilium 在真实 kubeadm 集群的安装，以及 Gateway API 对接外部 LoadBalancer 验收
 - [ ] 其他版本、架构与更大规模集群验收
 - [ ] Kubernetes 控制平面 HA、升级和集群删除能力

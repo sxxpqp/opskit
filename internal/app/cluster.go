@@ -300,8 +300,8 @@ func newKindCommand(parent context.Context, action string, out, diag io.Writer) 
 				if requestedIngress {
 					return 2, errors.New("Cilium 模式请在安装 CNI 后使用 opskit cilium enable 配置入口")
 				}
-				if !ciliumServerVersion.MatchString(o.nodeVersion) {
-					return 2, errors.New("Cilium 模式要求 Kubernetes 1.33～1.36，请指定兼容的 --version")
+				if !ciliumServerVersionOK(o.nodeVersion) {
+					return 2, errors.New("Cilium 模式要求 Kubernetes 1.24 及以上，请指定兼容的 --version")
 				}
 				ingressEnabled = false
 			case "kindnet":

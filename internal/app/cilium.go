@@ -29,7 +29,23 @@ type ciliumSettings struct {
 
 var ciliumChartVersion = regexp.MustCompile(`^1\.20\.[0-9]+$`)
 var ciliumAPIHost = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.:-]*$`)
-var ciliumServerVersion = regexp.MustCompile(`^v1\.(33|34|35|36)\.[0-9]+([+-].*)?$`)
+var ciliumServerVersion = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)([+-].*)?$`)
+
+func ciliumServerVersionOK(version string) bool {
+	match := ciliumServerVersion.FindStringSubmatch(version)
+	if match == nil {
+		return false
+	}
+	major, err := strconv.Atoi(match[1])
+	if err != nil {
+		return false
+	}
+	minor, err := strconv.Atoi(match[2])
+	if err != nil {
+		return false
+	}
+	return major > 1 || (major == 1 && minor >= 24)
+}
 
 func newCiliumCommand(parent context.Context, action string, out, diag io.Writer) (*cobra.Command, error) {
 	var defaults fileConfig
@@ -151,8 +167,12 @@ func newCiliumCommand(parent context.Context, action string, out, diag io.Writer
 		runHelm := func(subcommand string, args ...string) error {
 			return commandRun(ctx, nil, out, diag, "helm", append(append([]string{subcommand}, helmArgs...), args...)...)
 		}
-		if err := checkCiliumKubernetes(kube); err != nil {
+		serverVersion, err := kubernetesServerVersion(kube)
+		if err != nil {
 			return taskError(ctx, err)
+		}
+		if feature == "gatewayAPI.enabled" && !kubernetesMinorAtLeast(serverVersion, 26) {
+			chartArgs = append(chartArgs, "--set", "gatewayAPI.gatewayClass.create=false")
 		}
 		if action == "install" {
 			if err := checkCiliumFirstInstall(kube); err != nil {
@@ -184,10 +204,14 @@ func newCiliumCommand(parent context.Context, action string, out, diag io.Writer
 			if err := downloadRetained(ctx, gatewayURL, &manifest, downloads, "gateway-api", *version); err != nil {
 				return taskError(ctx, err)
 			}
-			if err := runKube(manifest.Bytes(), "apply", "--server-side", "-f", "-"); err != nil {
+			crdManifest, extraDocs, err := splitGatewayManifest(manifest.Bytes())
+			if err != nil {
 				return taskError(ctx, err)
 			}
-			names, err := gatewayCRDNames(manifest.Bytes())
+			if err := runKube(crdManifest, "apply", "--server-side", "-f", "-"); err != nil {
+				return taskError(ctx, err)
+			}
+			names, err := gatewayCRDNames(crdManifest)
 			if err != nil {
 				return taskError(ctx, err)
 			}
@@ -198,9 +222,30 @@ func newCiliumCommand(parent context.Context, action string, out, diag io.Writer
 			if err := runKube(nil, waitArgs...); err != nil {
 				return taskError(ctx, err)
 			}
+			for _, doc := range extraDocs {
+				args := append(append([]string{}, kubeArgs...), "apply", "--server-side", "-f", "-")
+				raw, err := commandOutput(ctx, doc.body, "kubectl", args...)
+				if err != nil {
+					if strings.Contains(err.Error(), "no matches for kind") {
+						fmt.Fprintf(out, "跳过 %s：目标集群未提供该资源类型\n", doc.kind)
+						continue
+					}
+					return taskError(ctx, err)
+				}
+				if text := strings.TrimSpace(string(raw)); text != "" {
+					fmt.Fprintln(out, text)
+				}
+			}
 		}
 		if err := runHelm("upgrade", chartArgs...); err != nil {
 			return taskError(ctx, err)
+		}
+		if feature == "gatewayAPI.enabled" && !kubernetesMinorAtLeast(serverVersion, 26) {
+			if err := ensureCiliumGatewayClass(kube, func(input []byte) error {
+				return runKube(input, "apply", "--server-side", "-f", "-")
+			}, out); err != nil {
+				return taskError(ctx, err)
+			}
 		}
 		return 0, nil
 	})
@@ -234,10 +279,100 @@ func gatewayCRDNames(manifest []byte) ([]string, error) {
 	return names, nil
 }
 
-func checkCiliumKubernetes(kube func(...string) ([]byte, error)) error {
+type gatewayManifestDoc struct {
+	kind string
+	body []byte
+}
+
+func splitGatewayManifest(manifest []byte) ([]byte, []gatewayManifestDoc, error) {
+	var crds bytes.Buffer
+	var others []gatewayManifestDoc
+	for _, doc := range splitYAMLDocuments(manifest) {
+		var meta struct {
+			Kind string `yaml:"kind"`
+		}
+		if err := yaml.Unmarshal(doc, &meta); err != nil {
+			return nil, nil, err
+		}
+		if meta.Kind == "" {
+			continue
+		}
+		if meta.Kind == "CustomResourceDefinition" {
+			crds.WriteString("---\n")
+			crds.Write(doc)
+			if !bytes.HasSuffix(doc, []byte("\n")) {
+				crds.WriteString("\n")
+			}
+			continue
+		}
+		others = append(others, gatewayManifestDoc{kind: meta.Kind, body: doc})
+	}
+	if crds.Len() == 0 {
+		return nil, nil, errors.New("Gateway API 清单未包含 CustomResourceDefinition")
+	}
+	return crds.Bytes(), others, nil
+}
+
+func splitYAMLDocuments(manifest []byte) [][]byte {
+	var docs [][]byte
+	var current bytes.Buffer
+	flush := func() {
+		if len(bytes.TrimSpace(current.Bytes())) > 0 {
+			docs = append(docs, current.Bytes())
+		}
+		current = bytes.Buffer{}
+	}
+	for _, line := range strings.Split(string(manifest), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "---") {
+			flush()
+			continue
+		}
+		current.WriteString(line)
+		current.WriteString("\n")
+	}
+	flush()
+	return docs
+}
+
+func kubernetesMinorAtLeast(version string, minor int) bool {
+	match := ciliumServerVersion.FindStringSubmatch(version)
+	if match == nil {
+		return false
+	}
+	major, err := strconv.Atoi(match[1])
+	if err != nil {
+		return false
+	}
+	m, err := strconv.Atoi(match[2])
+	if err != nil {
+		return false
+	}
+	return major > 1 || (major == 1 && m >= minor)
+}
+
+func ensureCiliumGatewayClass(kube func(...string) ([]byte, error), apply func([]byte) error, out io.Writer) error {
+	_, err := kube("get", "gatewayclass", "cilium", "-o", "name")
+	if err == nil {
+		return nil
+	}
+	if !strings.Contains(err.Error(), "NotFound") {
+		return err
+	}
+	fmt.Fprintln(out, "创建 GatewayClass cilium（chart 在 Kubernetes 1.26 以下不渲染 GatewayClass）")
+	return apply([]byte(`apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: cilium
+spec:
+  controllerName: io.cilium/gateway-controller
+  description: The default Cilium GatewayClass
+`))
+}
+
+func kubernetesServerVersion(kube func(...string) ([]byte, error)) (string, error) {
 	raw, err := kube("version", "-o", "json")
 	if err != nil {
-		return err
+		return "", err
 	}
 	var version struct {
 		ServerVersion struct {
@@ -245,12 +380,12 @@ func checkCiliumKubernetes(kube func(...string) ([]byte, error)) error {
 		} `json:"serverVersion"`
 	}
 	if err := json.Unmarshal(raw, &version); err != nil {
-		return err
+		return "", err
 	}
-	if !ciliumServerVersion.MatchString(version.ServerVersion.GitVersion) {
-		return fmt.Errorf("Cilium 1.20.x 入口要求 Kubernetes 1.33～1.36，实际为 %q", version.ServerVersion.GitVersion)
+	if !ciliumServerVersionOK(version.ServerVersion.GitVersion) {
+		return version.ServerVersion.GitVersion, fmt.Errorf("Cilium 1.20.x 要求 Kubernetes 1.24 及以上，实际为 %q", version.ServerVersion.GitVersion)
 	}
-	return nil
+	return version.ServerVersion.GitVersion, nil
 }
 
 func checkCiliumFirstInstall(kube func(...string) ([]byte, error)) error {

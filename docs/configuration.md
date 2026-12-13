@@ -256,7 +256,7 @@ kind 安装优先复用 PATH 中已有且可写的目录：先检查各平台常
 
 ## Cilium 安装
 
-此入口支持 Cilium 1.20.x 和 Kubernetes 1.33～1.36。测试和生产共用 `cilium install`。首次安装要求未部署其他 CNI、已关闭 kube-proxy、节点已分配 Pod CIDR，并能直接访问指定的 API Server。已有 CNI 的集群应执行对应的迁移流程。
+此入口支持 Cilium 1.20.x 和 Kubernetes 1.24 及以上。测试和生产共用 `cilium install`。首次安装要求未部署其他 CNI、已关闭 kube-proxy、节点已分配 Pod CIDR，并能直接访问指定的 API Server。已有 CNI 的集群应执行对应的迁移流程。
 
 ```yaml
 cilium:
