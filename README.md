@@ -409,16 +409,16 @@ v0.1.15 的 `doctor`、`backup verify/prune`、`bundle export/import/verify` 和
 
 | 系统 | CPU 架构 | GitHub | Nexus 备用 |
 |---|---|---|---|
-| Windows | x86_64 / amd64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/opskit_windows_amd64.exe) | [备用下载](https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/opskit_windows_amd64.exe) |
-| Windows | ARM64 / aarch64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/opskit_windows_arm64.exe) | [备用下载](https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/opskit_windows_arm64.exe) |
-| Linux | x86_64 / amd64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/opskit_linux_amd64) | [备用下载](https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/opskit_linux_amd64) |
-| Linux | ARM64 / aarch64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/opskit_linux_arm64) | [备用下载](https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/opskit_linux_arm64) |
-| macOS | x86_64 / amd64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/opskit_darwin_amd64) | [备用下载](https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/opskit_darwin_amd64) |
-| macOS | ARM64 / aarch64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/opskit_darwin_arm64) | [备用下载](https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/opskit_darwin_arm64) |
+| Windows | x86_64 / amd64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/opskit_windows_amd64.exe) | [备用下载](https://nexus.sxxpqp.top/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/opskit_windows_amd64.exe) |
+| Windows | ARM64 / aarch64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/opskit_windows_arm64.exe) | [备用下载](https://nexus.sxxpqp.top/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/opskit_windows_arm64.exe) |
+| Linux | x86_64 / amd64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/opskit_linux_amd64) | [备用下载](https://nexus.sxxpqp.top/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/opskit_linux_amd64) |
+| Linux | ARM64 / aarch64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/opskit_linux_arm64) | [备用下载](https://nexus.sxxpqp.top/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/opskit_linux_arm64) |
+| macOS | x86_64 / amd64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/opskit_darwin_amd64) | [备用下载](https://nexus.sxxpqp.top/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/opskit_darwin_amd64) |
+| macOS | ARM64 / aarch64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/opskit_darwin_arm64) | [备用下载](https://nexus.sxxpqp.top/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/opskit_darwin_arm64) |
 
-校验文件：[GitHub](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/checksums.txt) · [Nexus](https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/checksums.txt)
+校验文件：[GitHub](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/checksums.txt) · [Nexus](https://nexus.sxxpqp.top/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/checksums.txt)
 
-配置模板：[GitHub](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/config.example.yaml) · [Nexus](https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/config.example.yaml)
+配置模板：[GitHub](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/config.example.yaml) · [Nexus](https://nexus.sxxpqp.top/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/config.example.yaml)
 
 Nexus 为上游代理缓存，首次请求需回源；不是独立备份。首页链接随正式发布自动更新为最新版本的固定路径，避免 latest 缓存造成版本混淆。
 <!-- DOWNLOAD_LINKS_END -->
