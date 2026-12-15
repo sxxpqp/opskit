@@ -30,31 +30,31 @@ install:
     manifest_url: https://raw.githubusercontent.com/argoproj/argo-cd/v2.14.21/manifests/install.yaml  # --manifest-url / ARGOCD_MANIFEST_URL
   openebs:
     # 官方 3.x Operator 固定提交；安装与卸载共用，覆盖 NDM 和 Local PV。
-    operator_url: https://nexus.ihome.sxxpqp.top:8443/repository/raw-githubusercontent/openebs/charts/4143c90d07948b84024a7a00c790ce1449e244e1/openebs-operator.yaml
+    operator_url: https://nexus.sxxpqp.top/repository/raw-githubusercontent/openebs/charts/4143c90d07948b84024a7a00c790ce1449e244e1/openebs-operator.yaml
     # 默认直接用 Nexus；CLI/环境变量换主源后仍可回退到这里。重复地址只请求一次；[] 禁用备用。
     fallback_urls:
-      - https://nexus.ihome.sxxpqp.top:8443/repository/raw-githubusercontent/openebs/charts/4143c90d07948b84024a7a00c790ce1449e244e1/openebs-operator.yaml
+      - https://nexus.sxxpqp.top/repository/raw-githubusercontent/openebs/charts/4143c90d07948b84024a7a00c790ce1449e244e1/openebs-operator.yaml
     sha256: 6756a62998abed583e0c263babd9776cfd7601625887ecfa805479815406dab7
   calico:
     download_base: https://raw.githubusercontent.com  # --calico-download-base / CALICO_DOWNLOAD_BASE
     fallback_bases:  # 主源下载失败后按顺序尝试；[] 禁用备用源；摘要不匹配立即停止
-      - https://nexus.ihome.sxxpqp.top:8443/repository/raw-githubusercontent
+      - https://nexus.sxxpqp.top/repository/raw-githubusercontent
     sha256: 2468a8c939658b959860b0e78c3d2f420c53bb08af7511f3d335e051f9db8b22  # 官方 v3.26.5 calico.yaml 的 SHA-256
   go:
     download_base: https://mirrors.aliyun.com/golang/  # GO_DOWNLOAD_BASE / --go-download-base
     checksum_url: https://go.dev/dl/?mode=json&include=all  # --checksum-url；包含目标版本 SHA-256 的 Go 发布元数据
   kubeadm:
-    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/kubernetes-binaries  # KUBEADM_DOWNLOAD_BASE / --kubeadm-download-base
+    download_base: https://nexus.sxxpqp.top/repository/kubernetes-binaries  # KUBEADM_DOWNLOAD_BASE / --kubeadm-download-base
   kubelet:
-    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/kubernetes-binaries  # KUBELET_DOWNLOAD_BASE / --kubelet-download-base
+    download_base: https://nexus.sxxpqp.top/repository/kubernetes-binaries  # KUBELET_DOWNLOAD_BASE / --kubelet-download-base
   etcd:
-    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github  # ETCD_DOWNLOAD_BASE / k8s download --etcd-download-base；包含 SHA256SUMS
+    download_base: https://nexus.sxxpqp.top/repository/raw-github  # ETCD_DOWNLOAD_BASE / k8s download --etcd-download-base；包含 SHA256SUMS
   cri_tools:
-    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github  # CRI_TOOLS_DOWNLOAD_BASE / --cri-tools-download-base
+    download_base: https://nexus.sxxpqp.top/repository/raw-github  # CRI_TOOLS_DOWNLOAD_BASE / --cri-tools-download-base
   kind:
-    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github  # KIND_DOWNLOAD_BASE / kind install --download-base
+    download_base: https://nexus.sxxpqp.top/repository/raw-github  # KIND_DOWNLOAD_BASE / kind install --download-base
   kubectl:
-    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/kubernetes-binaries  # KUBECTL_DOWNLOAD_BASE / --kubectl-download-base
+    download_base: https://nexus.sxxpqp.top/repository/kubernetes-binaries  # KUBECTL_DOWNLOAD_BASE / --kubectl-download-base
     # 可换官方 https://dl.k8s.io/release 或阿里云/OSS 自建镜像的兼容根地址。
     # 必须同时提供 <version>/bin/<os>/<arch>/kubectl[.exe] 和追加 .sha256 的校验文件。
   helm:
@@ -65,17 +65,17 @@ install:
   docker:
     method: script  # script / binary
     mirror: https://mirrors.tuna.tsinghua.edu.cn/docker-ce  # 官方脚本软件包源，也支持 Aliyun / AzureChinaCloud
-    script: https://nexus.ihome.sxxpqp.top:8443/repository/raw-githubusercontent/docker/docker-install/ada7a567e59b3935bd601bb21e422da50e80e376/install.sh
+    script: https://nexus.sxxpqp.top/repository/raw-githubusercontent/docker/docker-install/ada7a567e59b3935bd601bb21e422da50e80e376/install.sh
     binary_base: https://mirrors.aliyun.com/docker-ce/linux/static/stable
   containerd:
-    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github
-    companion_metadata_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-githubusercontent  # --companion-metadata-base
+    download_base: https://nexus.sxxpqp.top/repository/raw-github
+    companion_metadata_base: https://nexus.sxxpqp.top/repository/raw-githubusercontent  # --companion-metadata-base
   runc:
-    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github
+    download_base: https://nexus.sxxpqp.top/repository/raw-github
   cni_plugins:
-    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github
+    download_base: https://nexus.sxxpqp.top/repository/raw-github
   cri_dockerd:
-    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github
+    download_base: https://nexus.sxxpqp.top/repository/raw-github
 
 # Kubernetes 中间件；需已有 Kubernetes、kubectl、Helm 3.10+ 和持久化存储。
 kubeblocks:
@@ -87,13 +87,13 @@ kubeblocks:
   storage_size: 10Gi
   allow_colocation: false  # 仅实验可设 true；默认每实例独占一个调度节点（MySQL 3、Redis 6、MinIO 4）
   crds:
-    url: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/apecloud/kubeblocks/releases/download/v1.0.2/kubeblocks_crds.yaml
+    url: https://nexus.sxxpqp.top/repository/raw-github/apecloud/kubeblocks/releases/download/v1.0.2/kubeblocks_crds.yaml
     sha256: 95dab292d5e9c55547bae1eeddbc7ac66e9e823b36b9026f62860ef0be354885
   chart:
-    url: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/apecloud/helm-charts/releases/download/kubeblocks-1.0.2/kubeblocks-1.0.2.tgz
+    url: https://nexus.sxxpqp.top/repository/raw-github/apecloud/helm-charts/releases/download/kubeblocks-1.0.2/kubeblocks-1.0.2.tgz
     sha256: c57e67cf832f6d771c98d090c94987ac1fbccb1143ff181fa14e9c35cf0b468e
   minio_addon:
-    url: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/apecloud/helm-charts/releases/download/minio-1.0.2/minio-1.0.2.tgz
+    url: https://nexus.sxxpqp.top/repository/raw-github/apecloud/helm-charts/releases/download/minio-1.0.2/minio-1.0.2.tgz
     sha256: bc6b97b448b8b3fb49ce3f8cef7b8660bef1e3f5d085e01464d3e1c1cdd513ae
   mysql: {component_def: mysql-8.0-1.0.2, version: "8.0.33", cpu: 500m, memory: 1Gi, limit_cpu: "2", limit_memory: 2Gi}
   redis: {component_def: redis-cluster-7-1.0.2, version: "7.2.4", cpu: 100m, memory: 256Mi, limit_cpu: "1", limit_memory: 512Mi}
@@ -192,8 +192,8 @@ k8s:
 # kind 测试集群，不会连接或覆盖现有生产集群。
 cilium:
   version: 1.20.5
-  chart_repo: https://nexus.ihome.sxxpqp.top:8443/repository/cilium-helm/  # Helm Proxy，上游 https://helm.cilium.io/
-  gateway_crds_url: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/kubernetes-sigs/gateway-api/releases/download/v1.6.3/standard-install.yaml
+  chart_repo: https://nexus.sxxpqp.top/repository/cilium-helm/  # Helm Proxy，上游 https://helm.cilium.io/
+  gateway_crds_url: https://nexus.sxxpqp.top/repository/raw-github/kubernetes-sigs/gateway-api/releases/download/v1.6.3/standard-install.yaml
   api_host: ""  # kind 填 <集群名>-control-plane；生产填节点可达的 API 地址
   api_port: "6443"
   values: ""  # 可选 Helm values 文件，相对于此配置文件
@@ -225,7 +225,7 @@ kind:
     enabled: true  # kind create --ingress=false 跳过 Controller 安装
     verify: false  # --ingress-verify=true 启用创建后的 HTTP/HTTPS 路由验证
     version: v1.8.4  # --ingress-version；适配默认 Kubernetes v1.24.7
-    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-githubusercontent  # --ingress-download-base
+    download_base: https://nexus.sxxpqp.top/repository/raw-githubusercontent  # --ingress-download-base
 
 # 镜像代理统一使用 opskit-mirror；容器清单保持上游 image。
 # k8s create 也直接读取此处：Docker 用 docker/docker_insecure_registries，containerd 用 containerd。

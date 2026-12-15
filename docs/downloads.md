@@ -14,7 +14,7 @@
 ## 路径与示例
 
 ```text
-https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/
+https://nexus.sxxpqp.top/repository/raw-github/
   sxxpqp/opskit/releases/download/<版本>/<文件名>
 ```
 
@@ -22,10 +22,10 @@ https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/
 
 ```sh
 curl -fL --connect-timeout 10 \
-  https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.5/opskit_linux_amd64 \
+  https://nexus.sxxpqp.top/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.5/opskit_linux_amd64 \
   -o opskit_linux_amd64
 curl -fL --connect-timeout 10 \
-  https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.5/checksums.txt \
+  https://nexus.sxxpqp.top/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.5/checksums.txt \
   -o checksums.txt
 # 只校验本次下载的文件，校验成功后再重命名运行：
 awk '$2 == "opskit_linux_amd64"' checksums.txt | sha256sum -c -
@@ -46,7 +46,7 @@ macOS 可用 `shasum -a 256`，Windows PowerShell 可用 `Get-FileHash -Algorith
 - 可单独生成某个版本的下载表：`python3 scripts/download_links.py --tag v0.1.5`。
 - 使用固定版本而非 `latest`，避免代理缓存让主 / 备用入口对应不同版本。已有 Release 的说明不会自动改写；v0.1.5 已单独补充同版本备用下载表。
 
-当前已验证 v0.1.5 校验文件和 Release 配置模板可匿名下载，Linux amd64 安装包已实际下载并通过 SHA-256 校验。Nexus 是代理缓存，首次获取仍依赖上游；未缓存文件在上游不可达时可能下载失败，不能将它视作独立离线镜像。源码代理当前请求返回错误，因此首页模板备用链接使用已验证的 Release 代理路径。
+当前 Nexus 公网入口使用 `https://nexus.sxxpqp.top`（HTTPS 默认端口 443），仓库路径保持不变。仓库首页和后续 Release 使用新域名；历史 Release 说明及已下载的配置不会自动改写。若本地配置或环境变量仍显式指定旧地址，请仅替换 Nexus 的域名与端口，保留 `/repository/...` 后缀。Nexus 是代理缓存，未缓存文件仍需回源，不能将它视作独立离线镜像。
 
 ## “最新版本”与代理缓存
 

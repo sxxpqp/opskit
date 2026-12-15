@@ -261,8 +261,8 @@ kind 安装优先复用 PATH 中已有且可写的目录：先检查各平台常
 ```yaml
 cilium:
   version: 1.20.5
-  chart_repo: https://nexus.ihome.sxxpqp.top:8443/repository/cilium-helm/
-  gateway_crds_url: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/kubernetes-sigs/gateway-api/releases/download/v1.6.3/standard-install.yaml
+  chart_repo: https://nexus.sxxpqp.top/repository/cilium-helm/
+  gateway_crds_url: https://nexus.sxxpqp.top/repository/raw-github/kubernetes-sigs/gateway-api/releases/download/v1.6.3/standard-install.yaml
   api_host: ""
   api_port: "6443"
   values: ""
@@ -344,7 +344,7 @@ k8s:
     version: v1.24.7  # kubeadm/kubelet/kubectl 同版
 install:
   kubectl:
-    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/kubernetes-binaries
+    download_base: https://nexus.sxxpqp.top/repository/kubernetes-binaries
   download_dir: ""  # 默认用户目录 .opskit/downloads
 ```
 
@@ -374,7 +374,7 @@ kind:
     enabled: true
     verify: false
     version: v1.8.4
-    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-githubusercontent
+    download_base: https://nexus.sxxpqp.top/repository/raw-githubusercontent
 ```
 
 用 `--ingress=false` 跳过部署，用 `--ingress-version` 或 `--ingress-download-base` 覆盖 YAML。可选的配套版本来自[上游兼容表](https://github.com/kubernetes/ingress-nginx#supported-versions)。Ingress NGINX v1.8.4 对应 Kubernetes 1.24～1.27，v1.9.6 对应 1.25～1.29。Ingress NGINX 已结束维护，此集成面向 Kind 测试集群。
@@ -387,7 +387,7 @@ kind:
 
 下载失败时可修复下载源后重试创建。若集群已创建而部署失败，集群会保留。可用同一 kubeconfig 和 context 检查 `ingress-nginx` 命名空间，修复问题后对已映射端口且带有 `ingress-ready=true` 标签的集群重新应用同一个 Nexus 清单。现有集群的端口映射只能在创建时设置。
 
-下载源变量示例：`export KUBECTL_DOWNLOAD_BASE=https://nexus.ihome.sxxpqp.top:8443/repository/kubernetes-binaries`；用 `unset KUBECTL_DOWNLOAD_BASE` 取消覆盖。PowerShell 用 `$env:KUBECTL_DOWNLOAD_BASE = "..."`。已有配置若仍显式填写 dl.k8s.io 会继续使用该值，应按需修改配置或使用环境变量覆盖。Nexus 代理不保证在所有网络或任意版本可用；缺少目标文件时返回错误，不静默更换版本。
+下载源变量示例：`export KUBECTL_DOWNLOAD_BASE=https://nexus.sxxpqp.top/repository/kubernetes-binaries`；用 `unset KUBECTL_DOWNLOAD_BASE` 取消覆盖。PowerShell 用 `$env:KUBECTL_DOWNLOAD_BASE = "..."`。已有配置若仍显式填写 dl.k8s.io 会继续使用该值，应按需修改配置或使用环境变量覆盖。Nexus 代理不保证在所有网络或任意版本可用；缺少目标文件时返回错误，不静默更换版本。
 
 下载源命名统一：CLI `--kubectl-download-base`、环境变量 `KUBECTL_DOWNLOAD_BASE`、YAML `install.kubectl.download_base`。旧 `--download-base` 已移除，传入会报未知参数。命名变更只针对 kubectl，不改变 kind 的 --download-base。
 
@@ -418,7 +418,7 @@ install:
   docker:
     method: script
     mirror: https://mirrors.tuna.tsinghua.edu.cn/docker-ce
-    script: https://nexus.ihome.sxxpqp.top:8443/repository/raw-githubusercontent/docker/docker-install/ada7a567e59b3935bd601bb21e422da50e80e376/install.sh
+    script: https://nexus.sxxpqp.top/repository/raw-githubusercontent/docker/docker-install/ada7a567e59b3935bd601bb21e422da50e80e376/install.sh
 ```
 
 运行 `opskit docker install --version v27.3.1`，或用 `--mirror https://mirrors.tuna.tsinghua.edu.cn/docker-ce` 覆盖软件包源。URL 通过子进程环境 `DOWNLOAD_URL` 传递，此时不传脚本的 `--mirror`，避免其覆盖该地址；Aliyun / AzureChinaCloud 仍通过官方 `--mirror` 传递。
@@ -434,7 +434,7 @@ kind:
   version: v0.17.0
 install:
   kind:
-    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github
+    download_base: https://nexus.sxxpqp.top/repository/raw-github
 ```
 
 CLI `--download-base` > `KIND_DOWNLOAD_BASE` > `install.kind.download_base` > 模板默认值。版本仍由 `--version` 或 `kind.version` 指定，不自动使用 latest。旧 `install.kind_download_base` 已移除，需迁移到上述嵌套结构。
@@ -447,22 +447,22 @@ CLI `--download-base` > `KIND_DOWNLOAD_BASE` > `install.kind.download_base` > �
 install:
   download_dir: ""
   kind:
-    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github
+    download_base: https://nexus.sxxpqp.top/repository/raw-github
   kubectl:
-    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/kubernetes-binaries
+    download_base: https://nexus.sxxpqp.top/repository/kubernetes-binaries
   docker:
     method: script
     mirror: https://mirrors.tuna.tsinghua.edu.cn/docker-ce
-    script: https://nexus.ihome.sxxpqp.top:8443/repository/raw-githubusercontent/docker/docker-install/ada7a567e59b3935bd601bb21e422da50e80e376/install.sh
+    script: https://nexus.sxxpqp.top/repository/raw-githubusercontent/docker/docker-install/ada7a567e59b3935bd601bb21e422da50e80e376/install.sh
     binary_base: https://mirrors.aliyun.com/docker-ce/linux/static/stable
   containerd:
-    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github
+    download_base: https://nexus.sxxpqp.top/repository/raw-github
   runc:
-    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github
+    download_base: https://nexus.sxxpqp.top/repository/raw-github
   cni_plugins:
-    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github
+    download_base: https://nexus.sxxpqp.top/repository/raw-github
   cri_dockerd:
-    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/raw-github
+    download_base: https://nexus.sxxpqp.top/repository/raw-github
 ```
 
 旧平铺字段 `kind_download_base`、`kubectl_download_base`、`docker_method`、`docker_mirror`、`docker_script`、`docker_binary_base`、`release_base` 已移除，读取时报未知字段。原 `release_base` 的值分别迁移到 containerd、runc、cni_plugins、cri_dockerd 块中的 `download_base`；各组件可单独指定来源，不再共用隐式发布地址。CLI 参数和环境变量名称保持原命名。
@@ -474,7 +474,7 @@ install:
 ```yaml
 install:
   kubectl:
-    download_base: https://nexus.ihome.sxxpqp.top:8443/repository/kubernetes-binaries
+    download_base: https://nexus.sxxpqp.top/repository/kubernetes-binaries
 ```
 
 例如 v1.24.7 的 Linux amd64 会请求 `<base>/v1.24.7/bin/linux/amd64/kubectl` 和 `kubectl.sha256`。下载、SHA-256 校验及执行 `kubectl version` 的安装检查保持不变。版本仍用 `--version v1.24.7` 或 `k8s.kubernetes.version` 固定，不取 latest。
@@ -678,7 +678,7 @@ install:
   calico:
     download_base: https://raw.githubusercontent.com
     fallback_bases:
-      - https://nexus.ihome.sxxpqp.top:8443/repository/raw-githubusercontent
+      - https://nexus.sxxpqp.top/repository/raw-githubusercontent
     sha256: 2468a8c939658b959860b0e78c3d2f420c53bb08af7511f3d335e051f9db8b22
 k8s:
   network:
