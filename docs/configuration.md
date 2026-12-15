@@ -301,7 +301,7 @@ cilium:
    opskit cilium enable gateway --kubeconfig ./cilium-lab.kubeconfig
    ```
 
-   控制器启用后，业务侧创建使用 `cilium` 类的 Ingress，或创建 Gateway 和 HTTPRoute。外部访问默认走 `kube-system/cilium-ingress` 的 NodePort；集群提供 LoadBalancer 时可覆盖入口 Service 类型。每步可加 `--dry-run` 查看目标和计划。
+   控制器启用后，业务侧创建使用 `cilium` 类的 Ingress，或创建 Gateway 和 HTTPRoute。外部访问默认走 `kube-system/cilium-ingress` 的 NodePort；安装时 Helm 的 `--set` 优先于 `--values`，单改 values 不能覆盖 NodePort。切换 LoadBalancer 或 hostNetwork 需用同版本 Helm 升级，见[Helm 部署与入口配置](cilium.md#用-helm-部署-cilium)和[开启和验证 Ingress](cilium.md#三开启和验证-ingress)。OpsKit 命令可加 `--dry-run` 预览计划。
 
 ## Helm 安装
 

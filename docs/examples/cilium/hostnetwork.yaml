@@ -1,0 +1,9 @@
+ingressController:
+  enabled: true
+  loadbalancerMode: shared
+  hostNetwork:
+    enabled: true
+    sharedListenerPort: 8080
+    nodes:
+      matchLabels:
+        opskit-ingress: edge

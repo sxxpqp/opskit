@@ -1,0 +1,8 @@
+ingressController:
+  enabled: true
+  loadbalancerMode: shared
+  hostNetwork:
+    enabled: false
+  service:
+    type: LoadBalancer
+    externalTrafficPolicy: Cluster

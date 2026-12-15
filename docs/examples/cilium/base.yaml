@@ -1,0 +1,12 @@
+# 仅首次安装使用。k8sServiceHost 和 k8sServicePort 由命令传入。
+kubeProxyReplacement: true
+ipam:
+  mode: kubernetes
+hubble:
+  relay:
+    enabled: true
+  ui:
+    enabled: true
+l7Proxy: true
+gatewayAPI:
+  enabled: false

@@ -1,0 +1,7 @@
+# 仅自建 Cilium L2 入口使用，叠加在 loadbalancer.yaml 之后。
+l2announcements:
+  enabled: true
+ingressController:
+  service:
+    labels:
+      opskit-ingress: public

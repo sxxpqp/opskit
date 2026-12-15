@@ -1,0 +1,10 @@
+ingressController:
+  enabled: true
+  loadbalancerMode: shared
+  hostNetwork:
+    enabled: false
+  service:
+    type: NodePort
+    # 默认自动分配。需要固定端口时，先确认端口可用再取消注释。
+    # insecureNodePort: 30080
+    # secureNodePort: 30443
