@@ -6,6 +6,7 @@ Cilium 负责 Kubernetes 集群里应用之间的网络通信。装好 Cilium �
 |---|---|
 | 还没有集群，想在电脑上试一试 | 用 Docker [创建 kind 测试集群](#一确认目标集群)，再用 OpsKit 安装 |
 | 有新集群，尚未安装网络插件 | [检查安装条件](#二首次安装)，OpsKit 和 Helm 选一种 |
+| 已装 Cilium，Ingress 没开启 | [用 Helm 开启 Ingress](#用-helm-开启-ingress) |
 | 已用 OpsKit 安装 Cilium | [确认目标集群](#一确认目标集群)后，直接[验证 Ingress](#三开启和验证-ingress) |
 | 已有 Ingress，想换访问地址 | [NodePort](#nodeport) · [LoadBalancer](#loadbalancer) · [hostNetwork](#hostnetwork) |
 | 想用 Gateway 和 HTTPRoute 转发请求 | 直接看 [Gateway API](#gateway-api)，可跳过 Ingress 测试 |
@@ -90,19 +91,33 @@ opskit cilium install --kubeconfig "$KUBECONFIG" --api-host 10.0.0.10 --api-port
 
 ### 用 Helm 部署 Cilium
 
-**第一步，添加安装包仓库。** 只需添加一次。后面使用 `helm upgrade` 切换入口也需要这一步。地址对应 `cilium.chart_repo`，可换成自己的 Helm 代理地址或上游 `https://helm.cilium.io/`。
+**第一步，确认 Nexus 能提供安装包。** 下面的命令只查询 Chart（Helm 安装包），不会修改集群。看到 `name: cilium` 和 `version: 1.20.5` 再继续。
 
 ```bash
-helm repo add opskit-cilium https://nexus.sxxpqp.top/repository/cilium-helm/
-helm search repo opskit-cilium/cilium --version 1.20.5
+helm show chart cilium --repo https://nexus.sxxpqp.top/repository/cilium-helm/ --version 1.20.5
 ```
 
-看到 `opskit-cilium/cilium` 和 `1.20.5` 后再继续。**已经安装过 Cilium 的用户到这里就可以返回原来的步骤。**
+**已经安装过 Cilium 的用户到此即可返回原步骤。** 安装、升级、开启 Ingress 和 Gateway API 都直接传 `--repo`，不需要 `helm repo add` 或本地仓库别名。
+
+<details>
+<summary>OpsKit 和手动部署分别从哪里下载？如何换成自己的 Nexus 或官方源？</summary>
+
+OpsKit 使用[配置模板](../config.example.yaml)中的默认地址。手动运行 Helm 和 kubectl 时，它们不会读取 `opskit.yaml`，请把示例里的地址换成自己的实际配置。
+
+| 下载内容 | OpsKit 配置项 | 手动命令 | Nexus 代理仓库及上游 |
+|---|---|---|---|
+| Cilium 安装包 | `cilium.chart_repo`，可用 `--chart-repo` 覆盖 | `helm ... --repo` 后填仓库根地址 | `cilium-helm`，Helm proxy，代理 `https://helm.cilium.io/` |
+| Gateway API 标准清单 | `cilium.gateway_crds_url`，可用 `--gateway-crds-url` 覆盖 | `kubectl apply --server-side -f` 后填文件完整地址 | `raw-github`，Raw proxy，代理 `https://github.com/` |
+
+如果直接用官方源，Chart 仓库地址换成 `https://helm.cilium.io/`，Gateway API 清单换成 [GitHub 的 v1.6.3 标准清单](https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.3/standard-install.yaml)。两个地址独立配置。Nexus 是代理缓存，首次请求可能回源。节点拉取 Cilium、Envoy 和 Hubble 容器镜像还需要可用的镜像仓库。
+
+</details>
 
 **第二步，仅新集群执行安装。** [base.yaml](examples/cilium/base.yaml) 配置集群网络，[nodeport.yaml](examples/cilium/nodeport.yaml) 开启 Ingress 并让节点提供访问端口。把 `k8sServiceHost` 和 `k8sServicePort` 换成上表中的实际值。
 
 ```bash
-helm install cilium opskit-cilium/cilium -n kube-system --version 1.20.5 \
+helm install cilium cilium --repo https://nexus.sxxpqp.top/repository/cilium-helm/ \
+  -n kube-system --version 1.20.5 \
   -f docs/examples/cilium/base.yaml -f docs/examples/cilium/nodeport.yaml \
   --set-string k8sServiceHost=10.0.0.10 --set k8sServicePort=6443 --wait --timeout 10m
 ```
@@ -141,7 +156,7 @@ kubectl get ingressclass cilium
 kubectl -n kube-system get svc cilium-ingress
 ```
 
-第一条的 `CONTROLLER` 应为 `cilium.io/ingress-controller`，表示由 Cilium 处理规则。再看第二条的 `TYPE` 列，记下当前入口类型。
+若提示 `NotFound`，先看[用 Helm 开启 Ingress](#用-helm-开启-ingress)。第一条的 `CONTROLLER` 应为 `cilium.io/ingress-controller`，表示由 Cilium 处理规则。再看第二条的 `TYPE` 列，记下当前入口类型。
 
 | TYPE | 请求发给谁 | 下一步 |
 |---|---|---|
@@ -149,23 +164,84 @@ kubectl -n kube-system get svc cilium-ingress
 | `LoadBalancer` | 负载均衡器分配的 IP 或域名 | [查看外部地址并测试](#验证-lb) |
 | `ClusterIP` | 本文的 hostNetwork 模式直接访问指定节点 | [确认节点和监听端口](#hostnetwork) |
 
-<details>
-<summary>提示 NotFound，或以前安装时没有开启 Ingress？</summary>
+### 用 Helm 开启 Ingress
 
-先检查现有设置。`helm get values` 显示这套 Cilium 实际使用的配置。
+**已安装 Cilium，但没有开启 Ingress**，执行下面的升级即可。无需卸载或重新安装。只查不到 `cilium-ingress` Service 时，先检查配置。`dedicated` 模式会给每条 Ingress 单独分配入口，也可能没有这个共享 Service。
+
+**1. 查版本和开关。** 先按[第一节](#一确认目标集群)确认目标集群。
 
 ```bash
+helm list -n kube-system --filter '^cilium$'
 helm get values cilium -n kube-system --all -o yaml | grep -E '^(kubeProxyReplacement|l7Proxy):'
 helm get values cilium -n kube-system --all -o yaml | grep -A 15 '^ingressController:'
 ```
 
-当第一条的两个值都为 `true`，第二条的 `ingressController.enabled` 为 `false` 时，可执行以下命令开启。将版本号换成第一节查到的版本。
+- `CHART` 显示 `cilium-1.20.5`，下文就填 `--version 1.20.5`。其他版本请换成已安装的版本。
+- [Cilium Ingress 要求](https://docs.cilium.io/en/stable/network/servicemesh/ingress/) `kubeProxyReplacement` 和 `l7Proxy` 都为 `true`。任一项关闭时先检查现有网络方案，不要直接替换正在工作的 kube-proxy。
+- 看 `ingressController` 下**第一层**的 `enabled`。如果已经是 `true`，直接[部署测试应用](#部署测试应用)。若为 `false`，继续下一步。
+
+**2. 核对下载地址。** 用过 OpsKit 时，可先预览它实际传给 Helm 的参数。没有 OpsKit 时直接执行第二条，确认 Nexus 可提供已装版本。
+
+```bash
+opskit cilium enable ingress --kubeconfig "$KUBECONFIG" --version 1.20.5 --dry-run
+helm show chart cilium --repo https://nexus.sxxpqp.top/repository/cilium-helm/ --version 1.20.5
+```
+
+若预览中的 `--repo` 与示例不同，请使用预览中的实际地址。下方 `helm upgrade cilium cilium` 中，第一个 `cilium` 是集群里的安装名称，第二个是仓库里的 Chart 名称。
+
+**3. 两种方式只选一种。** `--reuse-values` 保留未覆盖的配置。命令会滚动更新 Cilium 组件，生产集群请安排维护窗口。
+
+**方式 A：只开启 Ingress，保留原入口方式。** 它与 `opskit cilium enable ingress` 传给 Helm 的开关一致。
+
+```bash
+helm upgrade cilium cilium --repo https://nexus.sxxpqp.top/repository/cilium-helm/ \
+  -n kube-system --version 1.20.5 \
+  --reuse-values --set ingressController.enabled=true \
+  --set rollOutCiliumPods=true,operator.rollOutPods=true --wait --timeout 10m
+```
+
+**方式 B：开启 Ingress，使用节点 IP 和端口访问。** 没有负载均衡器时可选这种方式。所有使用共享模式的路由都会经过 `cilium-ingress`。
+
+```bash
+helm upgrade cilium cilium --repo https://nexus.sxxpqp.top/repository/cilium-helm/ \
+  -n kube-system --version 1.20.5 \
+  --reuse-values --set ingressController.enabled=true \
+  --set ingressController.loadbalancerMode=shared,ingressController.service.type=NodePort \
+  --set ingressController.hostNetwork.enabled=false \
+  --set rollOutCiliumPods=true,operator.rollOutPods=true --wait --timeout 10m
+```
+
+**4. 确认开启成功。**
+
+```bash
+kubectl -n kube-system rollout status deployment/cilium-operator --timeout=5m
+kubectl -n kube-system rollout status ds/cilium --timeout=5m
+kubectl get ingressclass cilium
+```
+
+`CONTROLLER` 应显示 `cilium.io/ingress-controller`。如果选了方式 B，再查看共享入口的端口。
+
+```bash
+kubectl -n kube-system get svc cilium-ingress
+```
+
+示例输出如下，实际端口由集群分配。
+
+```text
+NAME             TYPE       CLUSTER-IP     EXTERNAL-IP   PORT(S)                      AGE
+cilium-ingress   NodePort   10.96.12.34    <none>        80:31234/TCP,443:32443/TCP   1m
+```
+
+这里的 HTTP 端口是 `31234`，HTTPS 端口是 `32443`。NodePort 模式下 `EXTERNAL-IP` 为 `<none>` 很正常。接下来[部署测试应用](#部署测试应用)，再用[节点 IP 和 HTTP 端口](#nodeport)验证请求。
+
+<details>
+<summary>已安装 OpsKit？也可以用这一条命令代替上面的第一种 Helm 升级。</summary>
 
 ```bash
 opskit cilium enable ingress --kubeconfig "$KUBECONFIG" --version 1.20.5
 ```
 
-完成后再查一次 `kubectl get ingressclass cilium`。若类已存在但查不到共享 Service，检查 `loadbalancerMode`。`dedicated` 会为每条 Ingress 单独创建入口；本文示例用 `shared`，所有规则共用一个入口。需要改成共享模式或没有 OpsKit 时，可用下方 [NodePort 升级命令](#nodeport)。
+该命令只开启控制器，保留已有入口模式。执行后按第 4 步验证。
 
 </details>
 
@@ -196,7 +272,7 @@ opskit-ingress-ok
 <details>
 <summary>要切换入口？先做这两项准备。只验证时跳过。</summary>
 
-1. 按[添加 Helm 仓库](#用-helm-部署-cilium)的第一步配置仓库。用 `helm history cilium -n kube-system` 记下当前 `REVISION`（修订号）和 `CHART`（安装包版本）。
+1. 先[核对 Nexus 地址和版本](#用-helm-部署-cilium)。用 `helm history cilium -n kube-system` 记下当前 `REVISION`（修订号）和 `CHART`（安装包版本）。
 2. 以下 `helm upgrade` 更新现有安装，`--reuse-values` 保留未覆盖的配置。切换会影响所有共享入口，可能改变 IP 和端口。先安排维护窗口，按实际版本替换 `1.20.5`。升级完成后重新查询地址。
 
 </details>
@@ -222,7 +298,8 @@ curl -i -H 'Host: demo.example.com' http://192.168.10.11:31234/
 默认自动分配端口。要固定为 30080 和 30443，先确认端口可用且在集群允许范围内，再取消 [nodeport.yaml](examples/cilium/nodeport.yaml) 中两行端口配置的注释。
 
 ```bash
-helm upgrade cilium opskit-cilium/cilium -n kube-system --version 1.20.5 \
+helm upgrade cilium cilium --repo https://nexus.sxxpqp.top/repository/cilium-helm/ \
+  -n kube-system --version 1.20.5 \
   --reuse-values -f docs/examples/cilium/nodeport.yaml --wait --timeout 10m
 ```
 
@@ -252,7 +329,8 @@ kubectl -n ingress-check run probe --rm -i --restart=Never --image=curlimages/cu
 - 自建服务器没有负载均衡器，且客户端和节点在同一局域网，跳到[裸机 L2](#裸机-l2)。
 
 ```bash
-helm upgrade cilium opskit-cilium/cilium -n kube-system --version 1.20.5 \
+helm upgrade cilium cilium --repo https://nexus.sxxpqp.top/repository/cilium-helm/ \
+  -n kube-system --version 1.20.5 \
   --reuse-values -f docs/examples/cilium/loadbalancer.yaml --wait --timeout 10m
 ```
 
@@ -281,7 +359,8 @@ kubectl get ciliumloadbalancerippools,ciliuml2announcementpolicies
 **第二步，切换入口并开启通告。** [loadbalancer.yaml](examples/cilium/loadbalancer.yaml) 设置入口类型，[l2.yaml](examples/cilium/l2.yaml) 开启通告并给入口打上 `opskit-ingress=public` 标签。首次安装已加载两份文件时直接做第三步。这里省略 `--wait`，避免 Helm 一直等待下一步才分配的 IP。
 
 ```bash
-helm upgrade cilium opskit-cilium/cilium -n kube-system --version 1.20.5 --reuse-values \
+helm upgrade cilium cilium --repo https://nexus.sxxpqp.top/repository/cilium-helm/ \
+  -n kube-system --version 1.20.5 --reuse-values \
   -f docs/examples/cilium/loadbalancer.yaml -f docs/examples/cilium/l2.yaml
 ```
 
@@ -309,7 +388,8 @@ kubectl get nodes -l opskit-ingress=edge -o wide
 **切换模式。** 如果正在准备首次安装，打完标签后返回[Helm 安装步骤](#用-helm-部署-cilium)，使用 [hostnetwork.yaml](examples/cilium/hostnetwork.yaml)。已有集群需要切换时执行下面的升级。
 
 ```bash
-helm upgrade cilium opskit-cilium/cilium -n kube-system --version 1.20.5 \
+helm upgrade cilium cilium --repo https://nexus.sxxpqp.top/repository/cilium-helm/ \
+  -n kube-system --version 1.20.5 \
   --reuse-values -f docs/examples/cilium/hostnetwork.yaml --wait --timeout 10m
 ```
 
@@ -438,7 +518,7 @@ kubectl api-resources --api-group=admissionregistration.k8s.io
 确认 `validatingadmissionpolicies` 和 `validatingadmissionpolicybindings` 都提供 `admissionregistration.k8s.io/v1`。如果缺少任一项，直接走[兼容处理](#兼容处理)。支持时执行下列命令，离线环境可把 URL 换成本地的同版 `standard-install.yaml`。
 
 ```bash
-kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.3/standard-install.yaml
+kubectl apply --server-side -f https://nexus.sxxpqp.top/repository/raw-github/kubernetes-sigs/gateway-api/releases/download/v1.6.3/standard-install.yaml
 kubectl wait --for=condition=Established --timeout=2m \
   crd/gatewayclasses.gateway.networking.k8s.io \
   crd/gateways.gateway.networking.k8s.io \
@@ -448,10 +528,11 @@ kubectl api-resources --api-group=gateway.networking.k8s.io
 
 标准清单还含准入策略和绑定。上面单独等待 HTTP 示例用到的三个 CRD，不能对整份清单等待 `Established`。
 
-**第二步，用 Helm 开启 Cilium 控制器。** 先按[Helm 仓库设置](#用-helm-部署-cilium)添加 `opskit-cilium`。以下参数与 OpsKit 的升级参数一致。已经开启并且 `cilium` 类已被接管的集群可跳过升级。
+**第二步，用 Helm 开启 Cilium 控制器。** 先[核对 Nexus 地址和版本](#用-helm-部署-cilium)。以下参数与 OpsKit 的升级参数一致。已经开启并且 `cilium` 类已被接管的集群可跳过升级。
 
 ```bash
-helm upgrade cilium opskit-cilium/cilium -n kube-system --version 1.20.5 \
+helm upgrade cilium cilium --repo https://nexus.sxxpqp.top/repository/cilium-helm/ \
+  -n kube-system --version 1.20.5 \
   --reuse-values --set gatewayAPI.enabled=true \
   --set rollOutCiliumPods=true,operator.rollOutPods=true --wait --timeout 10m
 ```
@@ -465,19 +546,28 @@ helm upgrade cilium opskit-cilium/cilium -n kube-system --version 1.20.5 \
 <details>
 <summary>旧集群缺少 ValidatingAdmissionPolicy v1，或出现 no matches for kind 时展开</summary>
 
-仅在集群不支持上述准入策略时使用这组命令，跳过前面的常规手动安装。若 OpsKit 已装好 CRD，只需核对资源并补做尚未完成的步骤。先按 [Cilium 官方清单](https://docs.cilium.io/en/stable/network/servicemesh/gateway-api/gateway-api/) 单独安装所需的七个 CRD，避开不兼容的准入对象。任何一项失败都应先处理错误。
+仅在集群不支持上述准入策略时使用。若 OpsKit 已装好 CRD，跳过下载和应用步骤。OpsKit 会按资源类型拆分清单，手动操作时可从同一 Nexus 地址下载文件，仅保留 CRD。
+
+以下筛选命令只适用于这里的 **v1.6.3 标准清单**，其中 10 个 CRD 排在前面，两个准入对象排在末尾。先在空目录执行，避免覆盖同名文件。
 
 ```bash
-for resource in gatewayclasses gateways httproutes referencegrants grpcroutes backendtlspolicies tlsroutes; do
-  kubectl apply --server-side -f "https://raw.githubusercontent.com/kubernetes-sigs/gateway-api/v1.6.3/config/crd/standard/gateway.networking.k8s.io_${resource}.yaml" || break
-  kubectl wait --for=condition=Established --timeout=2m "crd/${resource}.gateway.networking.k8s.io" || break
-done
+curl -fsSL https://nexus.sxxpqp.top/repository/raw-github/kubernetes-sigs/gateway-api/releases/download/v1.6.3/standard-install.yaml -o standard-install.yaml
+sed '/^apiVersion: admissionregistration/,$d' standard-install.yaml > gateway-crds.yaml
+grep '^kind:' gateway-crds.yaml | sort | uniq -c
 ```
 
-Chart 1.20.5 的 GatewayClass 和准入策略受同一开关控制。先[添加 Helm 仓库](#用-helm-部署-cilium)，确认 `helm history cilium -n kube-system` 中没有进行中的升级，再关闭这两个模板，单独创建 [GatewayClass](examples/cilium/gatewayclass.yaml)。
+确认只显示 `10 CustomResourceDefinition` 后再应用。若结果不同，请停止并检查清单版本。
 
 ```bash
-helm upgrade cilium opskit-cilium/cilium -n kube-system --version 1.20.5 \
+kubectl apply --server-side -f gateway-crds.yaml
+kubectl wait --for=condition=Established --timeout=2m -f gateway-crds.yaml
+```
+
+Chart 1.20.5 的 GatewayClass 和准入策略受同一开关控制。先[核对 Nexus 地址和版本](#用-helm-部署-cilium)，确认 `helm history cilium -n kube-system` 中没有进行中的升级，再关闭这两个模板，单独创建 [GatewayClass](examples/cilium/gatewayclass.yaml)。
+
+```bash
+helm upgrade cilium cilium --repo https://nexus.sxxpqp.top/repository/cilium-helm/ \
+  -n kube-system --version 1.20.5 \
   --reuse-values --set gatewayAPI.enabled=true,gatewayAPI.gatewayClass.create=false \
   --set rollOutCiliumPods=true,operator.rollOutPods=true --wait --timeout 10m
 ```

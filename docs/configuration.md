@@ -270,7 +270,7 @@ cilium:
   values: ""
 ```
 
-`chart_repo` 是 Nexus `helm (proxy)` 仓库 URL，上游为 `https://helm.cilium.io/`。Chart 仓库与 CRD 下载地址均可通过 YAML 或对应 CLI 参数覆盖。Gateway CRD 通过统一下载缓存保存。节点本身还需能拉取 Cilium、Envoy 和 Hubble 镜像。
+`chart_repo` 是 Nexus `helm (proxy)` 仓库 URL，上游为 `https://helm.cilium.io/`。OpsKit 将 `cilium.chart_repo` 作为 Helm 的 `--repo`，用 `cilium.gateway_crds_url` 单独下载 Gateway API 清单。手动部署时请按[仓库与下载地址对照表](cilium.md#用-helm-部署-cilium)替换示例中的 URL。Gateway CRD 通过统一下载缓存保存。节点本身还需能拉取 Cilium、Envoy 和 Hubble 镜像。
 
 使用内部镜像时可传入本地 Helm values 文件。预览和安装都会检查路径是否指向已有的普通文件。`--values` 优先，按当前工作目录解析。`cilium.values` 相对于实际读取的 YAML 文件，回退到 `./opskit.yaml` 时以当前目录为准。
 
@@ -293,7 +293,7 @@ cilium:
      --api-host cilium-lab-control-plane
    ```
 
-3. **开启入口**。`cilium install` 已默认启用 Ingress 控制器；升级前安装的 Release 或需要 Gateway API 时，用 `enable` 补齐。命令使用已安装的同一 Chart 版本并保留当前 Helm values；Gateway 先应用标准 CRD，再升级 Helm Release。详见 [OpsKit 与手动安装 Gateway API](cilium.md#gateway-api)及 [HTTPRoute 验证示例](examples/cilium/gateway-check.yaml)。`enable gateway` 会为每个 Gateway 生成 LoadBalancer Service，集群需有 LB 实现或 Cilium LB IPAM 地址池，否则 Gateway 保持 `PROGRAMMED=False`。
+3. **开启入口**。已有 Cilium 但未启用 Ingress 时，可[直接用 Helm 开启](cilium.md#用-helm-开启-ingress)，也可使用下方 OpsKit 命令。`cilium install` 已默认启用 Ingress 控制器；升级前安装的 Release 或需要 Gateway API 时，用 `enable` 补齐。命令使用已安装的同一 Chart 版本并保留当前 Helm values；Gateway 先应用标准 CRD，再升级 Helm Release。详见 [OpsKit 与手动安装 Gateway API](cilium.md#gateway-api)及 [HTTPRoute 验证示例](examples/cilium/gateway-check.yaml)。`enable gateway` 会为每个 Gateway 生成 LoadBalancer Service，集群需有 LB 实现或 Cilium LB IPAM 地址池，否则 Gateway 保持 `PROGRAMMED=False`。
 
    ```bash
    opskit cilium enable ingress --kubeconfig ./cilium-lab.kubeconfig
