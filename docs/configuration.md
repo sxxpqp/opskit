@@ -293,7 +293,7 @@ cilium:
      --api-host cilium-lab-control-plane
    ```
 
-3. **开启入口**。`cilium install` 已默认启用 Ingress 控制器；升级前安装的 Release 或需要 Gateway API 时，用 `enable` 补齐。命令使用已安装的同一 Chart 版本并保留当前 Helm values；Gateway 先应用标准 CRD，再升级 Helm Release。`enable gateway` 会为每个 Gateway 生成 LoadBalancer Service，集群需有 LB 实现或 Cilium LB IPAM 地址池，否则 Gateway 保持 `PROGRAMMED=False`。
+3. **开启入口**。`cilium install` 已默认启用 Ingress 控制器；升级前安装的 Release 或需要 Gateway API 时，用 `enable` 补齐。命令使用已安装的同一 Chart 版本并保留当前 Helm values；Gateway 先应用标准 CRD，再升级 Helm Release。详见 [OpsKit 与手动安装 Gateway API](cilium.md#gateway-api)及 [HTTPRoute 验证示例](examples/cilium/gateway-check.yaml)。`enable gateway` 会为每个 Gateway 生成 LoadBalancer Service，集群需有 LB 实现或 Cilium LB IPAM 地址池，否则 Gateway 保持 `PROGRAMMED=False`。
 
    ```bash
    opskit cilium enable ingress --kubeconfig ./cilium-lab.kubeconfig

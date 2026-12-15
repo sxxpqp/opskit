@@ -300,7 +300,7 @@ kind、kubectl 和 Helm 校验成功后将实体文件移入 PATH 命令目录�
 
 ## Cilium 网络与入口
 
-[用 Helm 安装或升级 Cilium](docs/cilium.md#用-helm-部署-cilium) · [开启 Ingress 并验证 HTTP 路由](docs/cilium.md#三开启和验证-ingress) · [NodePort](docs/cilium.md#nodeport) · [云 LB 与裸机 VIP](docs/cilium.md#loadbalancer) · [hostNetwork](docs/cilium.md#hostnetwork)
+[用 Helm 安装或升级 Cilium](docs/cilium.md#用-helm-部署-cilium) · [开启 Ingress 并验证 HTTP 路由](docs/cilium.md#三开启和验证-ingress) · [NodePort](docs/cilium.md#nodeport) · [云 LB 与裸机 VIP](docs/cilium.md#loadbalancer) · [hostNetwork](docs/cilium.md#hostnetwork) · [Gateway API 安装与验证](docs/cilium.md#gateway-api)
 
 ```sh
 opskit cilium install --kubeconfig ./cilium-lab.kubeconfig \

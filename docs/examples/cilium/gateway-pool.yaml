@@ -1,0 +1,12 @@
+apiVersion: cilium.io/v2
+kind: CiliumLoadBalancerIPPool
+metadata:
+  name: gateway-check-pool
+spec:
+  blocks:
+    # 示例为 kind 网段，应用前换成实际网段内已预留的空闲地址。
+    - cidr: 172.18.0.101/32
+  serviceSelector:
+    matchLabels:
+      io.kubernetes.service.namespace: gateway-check
+      io.kubernetes.service.name: cilium-gateway-demo
