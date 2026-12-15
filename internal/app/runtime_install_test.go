@@ -183,15 +183,28 @@ func TestRuntimeDownloadDefaultsIgnoreKindEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(cfg, []byte("schema_version: 1\n"), 0600); err != nil {
+	// Pin companion versions so this URL-isolation test does not fetch release metadata.
+	const config = `schema_version: 1
+k8s:
+  runc:
+    version: v1.2.6
+  cniPlugins:
+    version: v1.5.1
+`
+	if err := os.WriteFile(cfg, []byte(config), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, tool := range []string{"containerd", "cri-dockerd"} {
-		var out bytes.Buffer
-		code, err := Run(context.Background(), append([]string{tool, "install"}, []string{"--config", cfg, "--version", "v1.7.27", "--dry-run"}...), &out, &out, "test")
-		if code != 0 || err != nil || !strings.Contains(out.String(), defaults.Containerd.DownloadBase+"/") || strings.Contains(out.String(), "kind-only.example") {
-			t.Fatalf("%s: %d %v %s", tool, code, err, out.String())
-		}
+	for _, tc := range []struct{ tool, want string }{
+		{"containerd", defaults.Containerd.DownloadBase + "/containerd/containerd/releases/"},
+		{"cri-dockerd", defaults.CRIDockerd.DownloadBase + "/Mirantis/cri-dockerd/releases/"},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			var out bytes.Buffer
+			code, err := Run(context.Background(), []string{tc.tool, "install", "--config", cfg, "--version", "v1.7.27", "--dry-run"}, &out, &out, "test")
+			if code != 0 || err != nil || !strings.Contains(out.String(), tc.want) || strings.Contains(out.String(), "kind-only.example") {
+				t.Fatalf("expected %s without the kind-only URL: exit %d, error %v, output %s", tc.want, code, err, out.String())
+			}
+		})
 	}
 }
 
