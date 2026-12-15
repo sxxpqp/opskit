@@ -20,7 +20,6 @@
   <a href="docs/manual-kubeadm.md">组件下载与手动部署</a> ·
   <a href="docs/cilium.md">Cilium</a> ·
   <a href="docs/openebs.md">OpenEBS Operator</a> ·
-  <a href="docs/configuration.md#argo-cd">Argo CD</a> ·
   <a href="#工具与运行时安装">工具安装</a> ·
   <a href="docs/self-update.md">自更新与 MinIO 发布</a> ·
   <a href="#镜像源与下载">镜像源</a> ·
@@ -36,7 +35,7 @@
 </p>
 
 <!-- LATEST_RELEASE_START -->
-**当前最新正式版：[v0.1.23](https://github.com/sxxpqp/opskit/releases/tag/v0.1.23)**
+**当前最新正式版：[v0.1.24](https://github.com/sxxpqp/opskit/releases/tag/v0.1.24)**
 
 新版本已发布，详细变化见对应 Release 说明。
 
@@ -56,11 +55,10 @@ opskit 将工具安装、Kubernetes 部署、镜像源设置、健康检查和�
 | KubeBlocks 中间件 | 固定版 Operator 与 MySQL/Redis/MinIO 定义；持久化 Cluster 渲染、创建和状态检查，默认强制节点分散与保护删除 |
 | 离线归档 | bundle 导出／导入／校验已下载组件，可附带用户准备的镜像归档和系统包；逐文件 SHA-256、缺失与损坏检查 |
 | OpenEBS 存储 | 通过固定官方 3.x Operator YAML 安装 NDM 和 Local PV，支持带存储依赖检查的卸载，可显式设置默认 StorageClass |
-| Argo CD | 为现有 Kubernetes 1.28～1.31 集群安装 v2.14.21 非 HA 清单，支持本地清单、配置下载地址和安装预览 |
 | 组件版本配套 | 按 Kubernetes 次版本选择固定运行时组合，支持显式覆盖与兼容校验 |
-| 工具安装 | Go SDK、kubectl、kind、Helm，指定版本、下载校验与命令入口配置 |
+| 工具安装 | Go SDK、kubectl、kind，指定版本、下载校验与命令入口配置 |
 | 容器运行时 | Docker 脚本／二进制、containerd + runc + CNI plugins、cri-dockerd |
-| Cilium（待发布） | kind 无默认 CNI 模式，首次安装前检查节点 Pod CIDR，按需开启 Ingress 或 Gateway API，见 [操作手册](docs/cilium.md) |
+| Cilium（待发布） | kind 无默认 CNI 模式，首次安装前检查节点 Pod CIDR，默认开启 Ingress，可按需开启 Gateway API，见 [操作手册](docs/cilium.md) |
 | kind 与 KubeSphere | kind 创建／状态／日志／删除／context 切换；创建时可安装缺失工具、设置宿主机 API 地址并配置节点 containerd 镜像源；KubeSphere v3.4.1 安装 |
 | 镜像源 | Docker、containerd、Go、npm、pip、Maven，备份后写入，支持预览 |
 | 检查与备份 | etcd 成员与健康检查、快照；S3 检查、上传、列举、下载与内容回读校验；本地备份校验、清理预览和上传失败保护 |
@@ -112,7 +110,9 @@ opskit k8s create --dry-run
 opskit k8s create
 opskit kubectl install --version v1.24.7
 opskit go install --version 1.26.2
-opskit helm install --dry-run
+opskit helm install --version v3.19.4
+opskit argocd install --kubeconfig ./prod.kubeconfig
+opskit cilium install --kubeconfig ./prod.kubeconfig --api-host 10.0.0.10 --api-port 6443
 opskit mirror containerd --dry-run
 opskit etcd check --timeout 30s
 opskit s3 check --timeout 15s
@@ -241,6 +241,7 @@ Calico 独立入口沿用 v3.26.5 / Kubernetes 1.24～1.28 边界，核对实际
 ```sh
 opskit go install --version 1.26.2
 opskit kubectl install --version v1.24.7
+opskit helm install --version v3.19.4
 opskit kind install --version v0.17.0
 # 以下运行时路线按需选择，不要在同一节点重复安装
 opskit containerd install --version v1.7.28
@@ -250,6 +251,7 @@ opskit cri-dockerd install --version v0.4.7
 ```
 
 - Go 安装完整 SDK，校验发布 SHA-256 和实际版本，将 SDK 的 bin 加入 PATH，go／gofmt 使用实体文件，并设置 `mirrors.go` 中的 GOPROXY。
+- Helm 安装官方二进制并校验 SHA-256，与 kubectl／kind 共用暂存目录、实体命令目录和 PATH 检查，默认版本 `v3.19.4`。
 - kind／kubectl 支持校验暂存目录、实体命令目录和 PATH 检查；所有平台均移动实体文件，Unix 权限为 `0755`。Go／kubectl／kind 各自支持的平台以命令帮助为准；kind 不支持 Windows ARM64。
 - 运行时安装要求 Linux + systemd，拒绝覆盖已有运行时；Docker 支持官方脚本和静态包。Docker 安装会配置 inotify 最低限额，保留更高值。
 - 独立运行时安装与 `k8s create` 的职责不同：主机网络准备、Calico 和集群初始化由部署流程处理。
@@ -261,26 +263,6 @@ opskit cri-dockerd install --version v0.4.7
 当前代码新增 `opskit update --check`、`opskit update`、`--version` 和 `--download-only`，从 MinIO 桶域名读取签名清单并下载固定版本。Linux/macOS 支持实体文件替换、备份和失败恢复，权限 `0755`；Windows 支持检查与校验下载，退出后手动替换 exe。不会在部署或备份过程中自动升级，也不修改现有配置。
 
 发布 CI 使用 GitHub Secrets 保存 MinIO API 地址、上传凭据和签名私钥，上传并公开回读校验成功后才更新 stable 清单。默认桶 `opskit`、下载域名 `https://opskit.sxxpqp.top`，CI 默认使用桶域名寻址（`MINIO_PATH_STYLE=false`），避免根域名的网站跳转；发布工具支持普通请求体上传，兼容 MinIO 单块限制，并提供独立同步工作流重传已有 Release；已通过独立同步工作流完成 v0.1.19 的真实 MinIO 上传、八个发布文件回读和客户端签名检查。配置项、Secrets 清单和权限设置见 [MinIO 发布与自更新指南](docs/self-update.md)。
-
-## Argo CD
-
-```bash
-opskit argocd install --context my-cluster --dry-run
-opskit argocd install --context my-cluster
-```
-
-固定使用 `argocd` 命名空间，提交清单后等待 CRD 和工作负载就绪。v2.14 已结束维护，适用于仍需兼容 Kubernetes 1.28 的旧集群。下载源配置和首次登录步骤见[配置指南](docs/configuration.md#argo-cd)。
-
-## Cilium（待发布）
-
-以下命令只预览计划。使用初始化模板时，实际创建前将 `kind.version` 与本机 kind 工具对齐，示例使用 v0.31.0。`kind create --version` 指定 Kubernetes 节点版本。
-
-```sh
-opskit kind create --name cilium-lab --version v1.35.0 --cni cilium --kubeconfig ./cilium-lab.kubeconfig --dry-run
-opskit cilium install --kubeconfig ./cilium-lab.kubeconfig --api-host cilium-lab-control-plane --dry-run
-```
-
-实际安装前会检查集群中已有的常见 CNI、kube-proxy 和每个节点的 Pod CIDR。节点尚未注册或缺少有效网段时，会在调用 Helm 前停止。准备环境和启用入口的步骤见 [Cilium 操作手册](docs/cilium.md)。
 
 ## kind 与 KubeSphere
 
@@ -314,6 +296,28 @@ kind、kubectl 和 Helm 校验成功后将实体文件移入 PATH 命令目录�
 待发布的 Helm CLI 安装入口支持用 `opskit helm install --dry-run` 预览，再执行 `opskit helm install`。可用 `--version v3.19.4` 指定版本。安装时校验归档摘要、目标平台的完整文件路径和实际版本，下载源与缓存配置见 [Helm 安装](docs/configuration.md#helm-安装)。
 
 安装 kind 时会检查 PATH 中的 kubectl 和 Docker，缺少时给出安装指引，kind 自身仍可先安装。kubectl 提示使用配置的 `kind.kubernetes.version`（有配置时）；例如 `opskit kubectl install --version v1.24.7`。Linux 的 Docker 可通过 `sudo opskit docker install` 安装（用 `--help` 查看版本等参数），Windows/macOS 可使用 Docker Desktop 的 Linux 容器。常规创建流程缺少 kubectl、Docker 或 kind 时会返回依赖安装指引；自定义 kind 路径不可用时会显示该路径，并提示通过 `--kind-bin` 修正。Docker 不可用时提示启动并用 `docker info` 检查，保留原始错误便于排查。`kind create --dry-run` 不要求已安装这些工具。
+
+## Cilium 网络与入口
+
+```sh
+opskit cilium install --kubeconfig ./cilium-lab.kubeconfig \
+  --api-host cilium-lab-control-plane
+opskit cilium enable gateway --kubeconfig ./cilium-lab.kubeconfig
+
+opskit cilium install --kubeconfig ./prod.kubeconfig \
+  --context kubernetes-admin@kubernetes --api-host 10.0.0.10 --api-port 6443
+opskit cilium enable gateway --kubeconfig ./prod.kubeconfig
+```
+
+`cilium install` 使用固定 Chart 版本完成 kube-proxy replacement、Kubernetes IPAM、Hubble Relay/UI，并默认开启 Ingress 控制器（`shared` 模式 + `NodePort` 入口），`l7Proxy=true` 同时部署 `cilium-envoy` DaemonSet。安装前要求 Kubernetes 1.24 及以上，每个节点已分配有效的 Pod CIDR，且集群没有既有 CNI 或 kube-proxy DaemonSet；kind 测试集群用 `--cni cilium` 创建可跳过 kindnet、kube-proxy 和默认 Ingress NGINX。`enable` 复用已安装 Release 的 Chart 版本和 values，只追加 Ingress 或 Gateway API 开关。Gateway API 会为每个 Gateway 生成 LoadBalancer Service，需集群提供 LB 实现或 Cilium LB IPAM 地址池，否则 Gateway 保持 `PROGRAMMED=False`。kind 与标准集群的准备、入口地址来源和验证方式见 [Cilium 安装与入口](docs/cilium.md)。
+
+## Argo CD
+
+```sh
+opskit argocd install --kubeconfig ./prod.kubeconfig
+```
+
+在 Kubernetes 1.28～1.31 安装 Argo CD v2.14.21 非 HA 清单，使用固定 `argocd` 命名空间，等待三个 CRD `Established` 和核心工作负载就绪。可用 `--manifest` 指定本地清单，或用 `--manifest-url` 覆盖下载地址。
 
 ## 高可用中间件（v0.1.15）
 
@@ -405,22 +409,22 @@ v0.1.15 的 `doctor`、`backup verify/prune`、`bundle export/import/verify` 和
 按系统和架构下载单个可执行文件，无需解压。Linux／macOS 需 `chmod +x opskit`；Windows 文件名为 `opskit.exe`。x86_64 指 64 位，不提供 32 位 x86 包。下载表和顶部版本摘要由正式发布工作流维护。
 
 <!-- DOWNLOAD_LINKS_START -->
-### v0.1.23 下载：GitHub / Nexus 备用
+### v0.1.24 下载：GitHub / Nexus 备用
 
 同一行的主链接与备用链接指向同一版本。按系统和 CPU 架构下载，无需解压。
 
 | 系统 | CPU 架构 | GitHub | Nexus 备用 |
 |---|---|---|---|
-| Windows | x86_64 / amd64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.23/opskit_windows_amd64.exe) | [备用下载](https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.23/opskit_windows_amd64.exe) |
-| Windows | ARM64 / aarch64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.23/opskit_windows_arm64.exe) | [备用下载](https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.23/opskit_windows_arm64.exe) |
-| Linux | x86_64 / amd64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.23/opskit_linux_amd64) | [备用下载](https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.23/opskit_linux_amd64) |
-| Linux | ARM64 / aarch64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.23/opskit_linux_arm64) | [备用下载](https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.23/opskit_linux_arm64) |
-| macOS | x86_64 / amd64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.23/opskit_darwin_amd64) | [备用下载](https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.23/opskit_darwin_amd64) |
-| macOS | ARM64 / aarch64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.23/opskit_darwin_arm64) | [备用下载](https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.23/opskit_darwin_arm64) |
+| Windows | x86_64 / amd64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/opskit_windows_amd64.exe) | [备用下载](https://nexus.sxxpqp.top/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/opskit_windows_amd64.exe) |
+| Windows | ARM64 / aarch64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/opskit_windows_arm64.exe) | [备用下载](https://nexus.sxxpqp.top/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/opskit_windows_arm64.exe) |
+| Linux | x86_64 / amd64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/opskit_linux_amd64) | [备用下载](https://nexus.sxxpqp.top/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/opskit_linux_amd64) |
+| Linux | ARM64 / aarch64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/opskit_linux_arm64) | [备用下载](https://nexus.sxxpqp.top/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/opskit_linux_arm64) |
+| macOS | x86_64 / amd64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/opskit_darwin_amd64) | [备用下载](https://nexus.sxxpqp.top/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/opskit_darwin_amd64) |
+| macOS | ARM64 / aarch64 | [下载](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/opskit_darwin_arm64) | [备用下载](https://nexus.sxxpqp.top/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/opskit_darwin_arm64) |
 
-校验文件：[GitHub](https://github.com/sxxpqp/opskit/releases/download/v0.1.23/checksums.txt) · [Nexus](https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.23/checksums.txt)
+校验文件：[GitHub](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/checksums.txt) · [Nexus](https://nexus.sxxpqp.top/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/checksums.txt)
 
-配置模板：[GitHub](https://github.com/sxxpqp/opskit/releases/download/v0.1.23/config.example.yaml) · [Nexus](https://nexus.ihome.sxxpqp.top:8443/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.23/config.example.yaml)
+配置模板：[GitHub](https://github.com/sxxpqp/opskit/releases/download/v0.1.24/config.example.yaml) · [Nexus](https://nexus.sxxpqp.top/repository/raw-github/sxxpqp/opskit/releases/download/v0.1.24/config.example.yaml)
 
 Nexus 为上游代理缓存，首次请求需回源；不是独立备份。首页链接随正式发布自动更新为最新版本的固定路径，避免 latest 缓存造成版本混淆。
 <!-- DOWNLOAD_LINKS_END -->
@@ -437,7 +441,9 @@ v0.1.15 的组件独立下载、SSH 预检、状态查询、Calico 独立安装�
 - [x] Vagrant 两节点 v1.24.7/containerd v1.7.28 部署与重跑、跨节点 DNS／Service／双向 Pod 通信和网络策略（[记录](docs/validation-2026-10-28.md)）
 - [ ] Kind Ingress NGINX 的真实集群 HTTP／HTTPS 连通性验收
 - [x] Helm 归档校验、Cilium 节点预检和 S3 清单上传失败保护的本地模拟测试
-- [ ] Cilium 实际集群安装及 Ingress、Gateway API 连通性验收
+- [x] kind 三节点 v1.33.4 上 Cilium 1.20.5 的 kube-proxy replacement、Envoy 自动部署、Ingress NodePort 三节点连通，以及 Gateway API 启用与 LB IPAM 地址分配（[记录](docs/cilium.md)）
+- [x] kind 三节点 v1.24.7 上 Cilium 1.20.5 的 Ingress 链路与 Gateway API 启用（低版本跳过 `ValidatingAdmissionPolicy` 并自建 GatewayClass），Gateway/HTTPRoute 经 LB IPAM 地址验证 Pod 内与跨节点 NodePort 访问
+- [ ] Cilium 在真实 kubeadm 集群的安装，以及 Gateway API 对接外部 LoadBalancer 验收
 - [ ] 其他版本、架构与更大规模集群验收
 - [ ] Kubernetes 控制平面 HA、升级和集群删除能力
 - [x] MySQL／Redis／MinIO 的 Docker 节点故障、入口切换与完整停机后数据恢复验证（[记录](docs/middleware-validation-2026-10-28.md)）
@@ -456,14 +462,17 @@ v0.1.15 的组件独立下载、SSH 预检、状态查询、Calico 独立安装�
 
 ## 近期更新
 
-待发布变更新增 Argo CD v2.14.21 安装。OpenEBS 3.x Operator 卸载支持只读预览和存储依赖检查。KubeBlocks 安装文件默认通过 Nexus 下载，安装兼容 Helm 4，部署支持默认 StorageClass 和自动创建业务 namespace。
+待发布变更新增 `opskit helm install` 与 `opskit argocd install`：Helm 校验官方二进制 SHA-256 后移入 PATH 命令目录，Argo CD 固定 v2.14.21 非 HA 清单并等待 CRD 与工作负载就绪。新增 `opskit cilium install/enable`，默认开启 Ingress 控制器（`shared` + `NodePort`），并可通过 `enable gateway` 安装 Gateway API CRD 后开启控制器。
 
-待发布变更新增 Helm 安装和 [Cilium 安装与入口配置](docs/configuration.md#cilium-安装)，修复 MySQL、etcd 远端清单上传失败后本地备份仍可能被清理的问题。Kind Ingress HTTP／HTTPS 验证可单独运行或在创建时开启。独立安装 containerd 时，可按指定的上游发布标签解析 runc 和 CNI plugins 版本。
+待发布变更新增 OpenEBS 3.x Operator 卸载命令，支持只读预览和存储依赖检查。KubeBlocks 部署支持默认 StorageClass 和自动创建业务 namespace，安装兼容 Helm 4。KubeBlocks 安装文件默认通过 Nexus 下载。
 
-当前代码包含 MinIO 签名版本清单、CI 发布作业、显式自更新，以及公共 PATH 程序权限统一为 `0755`；发布工具修复和真实 MinIO 同步状态见自更新指南，正式版本以下方实际 Release 为准。
+待发布变更修复了 MySQL、etcd 远端清单上传失败后本地备份仍可能被清理的问题。Kind Ingress HTTP／HTTPS 验证可单独运行或在创建时开启。独立安装 containerd 时，可按指定的上游发布标签解析 runc 和 CNI plugins 版本。
+
+当前代码包含 MinIO 签名版本清单、CI 发布作业、显式自更新，以及公共 PATH 程序权限统一为 `0755`；发布工具修复和真实 MinIO 同步状态见自更新指南，正式版本以下方实际 Release 为准。`opskit update` 默认写入 PATH 可见目录：当前程序已在 PATH 中则原地替换，否则落到平台默认 PATH 目录（root 为 `/usr/local/bin`），并提示旧副本位置便于清理。
 
 | 功能版本 | 变化 |
 |---|---|
+| [v0.1.24](https://github.com/sxxpqp/opskit/releases/tag/v0.1.24) | 新版本已发布，详细变化见对应 Release 说明 |
 | [v0.1.23](https://github.com/sxxpqp/opskit/releases/tag/v0.1.23) | 新版本已发布，详细变化见对应 Release 说明 |
 | [v0.1.22](https://github.com/sxxpqp/opskit/releases/tag/v0.1.22) | 新版本已发布，详细变化见对应 Release 说明 |
 | [v0.1.21](https://github.com/sxxpqp/opskit/releases/tag/v0.1.21) | 新版本已发布，详细变化见对应 Release 说明 |

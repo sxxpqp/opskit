@@ -36,7 +36,7 @@ func newUpdateCommand(parent context.Context, out io.Writer, current string) (*c
 	check := f.Bool("check", false, "仅检查，不下载程序或安装")
 	downloadOnly := f.Bool("download-only", false, "只下载并校验到 --download-dir，不替换程序")
 	downloadDir := f.String("download-dir", ".", "仅下载时保存目录，已有同名文件不覆盖")
-	installDir := f.String("install-dir", "", "最终实体文件目录；默认当前 opskit 所在目录")
+	installDir := f.String("install-dir", "", "最终实体文件目录；默认当前 opskit 所在目录（在 PATH 中时），否则写入 PATH 目录（root 为 /usr/local/bin）")
 	timeout := f.Duration("timeout", 5*time.Minute, "检查及升级总超时")
 	bindCommand(cmd, func() (int, error) {
 		if f.NArg() != 0 || *timeout <= 0 || (*check && *downloadOnly) {
@@ -109,7 +109,7 @@ func newUpdateCommand(parent context.Context, out io.Writer, current string) (*c
 		if *downloadOnly {
 			dir = *downloadDir
 		} else if dir == "" {
-			dir = filepath.Dir(executable)
+			dir = defaultUpdateInstallDir(executable)
 		}
 		dir, err = filepath.Abs(dir)
 		if err != nil {
@@ -161,16 +161,37 @@ func newUpdateCommand(parent context.Context, out io.Writer, current string) (*c
 			return 0, nil
 		}
 		target := executable
-		if *installDir != "" {
+		if filepath.Clean(dir) != filepath.Clean(filepath.Dir(executable)) {
 			target = filepath.Join(dir, "opskit")
 		}
 		if err = replaceUpdatedBinary(stage.Name(), target, verify); err != nil {
 			return 1, err
 		}
 		fmt.Fprintln(out, "升级完成:", target, "（0755；配置保持不变）")
+		if target != executable {
+			fmt.Fprintln(out, "当前运行副本未删除:", executable, "（不在 PATH 中，可手动清理）")
+		}
 		return 0, finishToolPath(dir, "opskit", out)
 	})
 	return cmd, nil
+}
+
+// 升级默认写入 PATH 可见目录：当前可执行文件已在 PATH 中则原地替换，
+// 否则落到平台默认的 PATH 目录（root 为 /usr/local/bin，普通用户为 ~/.local/bin）。
+func defaultUpdateInstallDir(executable string) string {
+	exeDir := filepath.Dir(executable)
+	if pathIncludes(os.Getenv("PATH"), exeDir) {
+		return exeDir
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return exeDir
+	}
+	root := runtime.GOOS != "windows" && os.Geteuid() == 0
+	for _, dir := range kindLinkCandidates(runtime.GOOS, home, os.Getenv("LOCALAPPDATA"), root) {
+		return dir
+	}
+	return exeDir
 }
 
 func verifyUpdatedBinary(ctx context.Context, path, version string) error {
@@ -222,6 +243,9 @@ func replaceUpdatedBinary(stage, target string, verify func(string) error) error
 			return fmt.Errorf("验证失败: %v；清理失败: %v", err, removeErr)
 		}
 		return err
+	}
+	if backup != "" {
+		os.Remove(backup)
 	}
 	return nil
 }

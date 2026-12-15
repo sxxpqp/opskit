@@ -109,6 +109,27 @@ func TestUpdateCheckAndDownload(t *testing.T) {
 	}
 }
 
+func TestDefaultUpdateInstallDir(t *testing.T) {
+	exeDir := t.TempDir()
+	executable := filepath.Join(exeDir, "opskit")
+	t.Setenv("PATH", exeDir+string(os.PathListSeparator)+"/usr/bin")
+	if got := defaultUpdateInstallDir(executable); got != exeDir {
+		t.Fatalf("PATH 内目录应原地替换: %s", got)
+	}
+	t.Setenv("PATH", "/usr/bin")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	root := runtime.GOOS != "windows" && os.Geteuid() == 0
+	want := kindLinkCandidates(runtime.GOOS, home, os.Getenv("LOCALAPPDATA"), root)[0]
+	got := defaultUpdateInstallDir(executable)
+	if got != want {
+		t.Fatalf("PATH 外应写入默认 PATH 目录: got %s want %s", got, want)
+	}
+	if filepath.Clean(got) == filepath.Clean(exeDir) {
+		t.Fatal("PATH 外不应继续写入非 PATH 目录")
+	}
+}
+
 func TestUpdateReplacementRestoresOriginal(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("automatic replacement supported on Unix")
@@ -136,11 +157,11 @@ func TestUpdateReplacementRestoresOriginal(t *testing.T) {
 		t.Fatal(err)
 	}
 	backups, _ := filepath.Glob(filepath.Join(dir, "opskit.backup-*"))
-	if len(backups) != 1 {
+	if len(backups) != 0 {
 		t.Fatal(backups)
 	}
-	b, _ = os.ReadFile(backups[0])
-	if string(b) != "original" {
-		t.Fatal("backup changed")
+	b, _ = os.ReadFile(target)
+	if string(b) != "new" {
+		t.Fatal("replacement lost")
 	}
 }
