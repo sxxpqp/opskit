@@ -48,6 +48,7 @@ opskit 将工具安装、Kubernetes 部署、镜像源设置、健康检查和�
 
 | 能力 | 当前支持 |
 |---|---|
+| Kubernetes 集成测试 | [Docker SSH 与 kind](docs/k8s-docker-e2e.md) 检查节点预检和集群就绪。[kubeadm 安装实验](docs/k8s-real-install-e2e.md) 已完成 init，Calico 和集群就绪仍待验证。 |
 | Kubernetes 部署 | 原生 SSH + kubeadm，单控制平面与可选工作节点、自动加入、Calico 安装及 Ready 检查 |
 | 分步准备与诊断 | 按组件下载 Linux amd64／arm64 文件并复用校验通过的缓存、附带 kubelet systemd 配置；前置依赖自动补齐、SSH 只读预检、状态查询、Calico 独立安装 |
 | 本机环境诊断 | doctor 按 local／kind／k8s／backup 场景检查配置、命令、下载目录和部署锁；可选检查下载根地址可达性 |
@@ -456,11 +457,14 @@ v0.1.15 的组件独立下载、SSH 预检、状态查询、Calico 独立安装�
 - [ ] 生产 Kubernetes etcd 灾难恢复与远端保留策略
 - [x] Windows Docker Desktop + MySQL 8.4.13 的镜像备份、CA 校验及指定测试数据的隔离恢复
 - [ ] MySQL 8.0、本地客户端、Linux/macOS、最小权限账号及复杂一致性场景验收
+- [ ] 在隔离 Linux Runner 验证 Docker 内 Calico 挂载传播、节点 Ready 和 CoreDNS
 - [x] S3 下载、列举和内容回读校验
 
 长期方向见[设计文档](go-opskit-design.md)和[M0 技术设计基线](docs/m0-design-baseline.md)，设计内容不代表已实现功能。
 
 ## 近期更新
+
+在专用、可销毁的 Linux Docker 主机执行 `bash tests/e2e/docker/run.sh` 可运行 SSH 与 systemd 测试。kind 冒烟测试由独立 CI 作业执行。真实 kubeadm 安装仅在隔离环境按[实验指南](docs/k8s-real-install-e2e.md)启用。
 
 待发布变更新增 `opskit helm install` 与 `opskit argocd install`：Helm 校验官方二进制 SHA-256 后移入 PATH 命令目录，Argo CD 固定 v2.14.21 非 HA 清单并等待 CRD 与工作负载就绪。新增 `opskit cilium install/enable`，默认开启 Ingress 控制器（`shared` + `NodePort`），并可通过 `enable gateway` 安装 Gateway API CRD 后开启控制器。
 

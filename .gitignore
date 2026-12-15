@@ -18,3 +18,4 @@ __pycache__/
 /.opskit/
 .vscode/
 /scripts/e2e/.vagrant/
+/tests/e2e/docker/artifacts/
