@@ -38,6 +38,32 @@ if [[ ! "$install_timeout" =~ ^[1-9][0-9]*m$ ]]; then
   echo "OPSKIT_INSTALL_E2E_TIMEOUT must be a positive integer number of minutes" >&2
   exit 2
 fi
+# Exercise the real early-init failure/recovery path on the disposable node.
+# A wrong API port leaves certificates, etcd and static Pods intact but
+# prevents kubeadm from finishing wait-control-plane.
+if [[ "${OPSKIT_ENDPOINT_RECOVERY_E2E:-0}" == "1" ]]; then
+  broken_cfg=/tmp/opskit-real-install-wrong-endpoint.yaml
+  python3 - "$cfg" "$broken_cfg" <<'PY'
+import sys, yaml
+with open(sys.argv[1], encoding="utf-8") as source:
+    cfg = yaml.safe_load(source)
+cfg["k8s"]["controlPlaneEndpoint"]["port"] = 6444
+with open(sys.argv[2], "w", encoding="utf-8") as target:
+    yaml.safe_dump(cfg, target, allow_unicode=True, sort_keys=False)
+PY
+  echo "Expecting kubeadm wait-control-plane to fail on incorrect API port 6444..."
+  if python3 /usr/local/bin/opskit-e2e-stream-log --run "$report/expected-init-failure.log" \
+      /usr/local/bin/opskit k8s create --config "$broken_cfg" --timeout "$install_timeout"; then
+    echo "FAILED: wrong Endpoint unexpectedly initialized" | tee "$report/result.txt"
+    exit 1
+  fi
+  if ! grep -Fq 'error execution phase wait-control-plane' "$report/expected-init-failure.log"; then
+    echo "FAILED: initial run did not reach the expected wait-control-plane failure" | tee "$report/result.txt"
+    exit 1
+  fi
+  echo "Retrying with the original correct Endpoint and existing state; no manual cleanup."
+fi
+
 echo "Running REAL OpsKit k8s create (downloads, runtime, kubeadm init, Calico; timeout=$install_timeout)..."
 echo "Streaming separate redacted [STDOUT] and [STDERR] lines to CI and $report/install.log."
 # Python owns the child process and reads stdout/stderr concurrently.
@@ -52,6 +78,12 @@ set -e
 if [[ "$status" -ne 0 ]]; then
   printf 'FAILED: opskit k8s create exit code %s\n' "$status" | tee "$report/result.txt"
   exit "$status"
+fi
+
+if [[ "${OPSKIT_ENDPOINT_RECOVERY_E2E:-0}" == "1" ]] &&
+   ! grep -Fq '恢复未完成的控制平面初始化' "$report/install.log"; then
+  echo "FAILED: retry did not exercise the guarded init recovery path" | tee "$report/result.txt"
+  exit 1
 fi
 
 kubeconfig=/tmp/opskit-real-install-output/kubeconfig

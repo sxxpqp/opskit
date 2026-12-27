@@ -623,7 +623,7 @@ Linux 同架构管理机直接分发当前 opskit 可执行文件。非 Linux �
 
 已验证本地 SSH 认证、sudo stdin、下载/离线校验和模拟编排；Ubuntu Vagrant 两节点已通过实际安装、worker 加入、重复部署、跨节点 DNS/Service/Pod 网络与网络策略，见[2026-10-28 记录](validation-2026-10-28.md)。这不代表物理生产环境、所有版本或架构均通过；KS 端到端安装仍需验收，HA、升级、删除和 SSH 密码交互输入尚未实现。
 
-重跑控制平面初始化时先核对服务端实际 Kubernetes 版本，再应用网络清单，版本不匹配直接停止。早期 init 因错误 Endpoint 超时且没有上传 kubeadm-config 或注册节点时，允许仅将 Endpoint 改为 master 的 internalAddress:6443；须通过新地址的 TLS、API readyz、版本和实际 CA 检查，原配置指纹除 Endpoint 外必须一致。恢复先持久化旧地址，再原子更新 admin.conf/kubelet.conf，重启 kubelet，续跑 kubeadm 剩余阶段并安装网络；不重新生成证书、不 reset、不清理 etcd 或镜像。不健康的本地 API、已初始化集群、已加入其他节点或不明状态仍停止。恢复路径尚需真实节点验收。运行时等待要求 CRI 的 RuntimeReady=true，不能只以 info 命令成功为准。单节点模式仅移除 master/control-plane 的 NoSchedule taint，保留其他 taint，并使用 resourceVersion 防止覆盖并发更新；API/权限错误会返回，不再忽略。
+重跑控制平面初始化时先核对服务端实际 Kubernetes 版本，再应用网络清单，版本不匹配直接停止。早期 init 因错误 Endpoint 超时且没有上传 kubeadm-config 或注册节点时，允许仅将 Endpoint 改为 master 的 internalAddress:6443；须通过新地址的 TLS、API readyz、版本和实际 CA 检查，原配置指纹除 Endpoint 外必须一致。恢复先持久化旧地址，再原子更新 admin.conf/kubelet.conf，重启 kubelet，续跑 kubeadm 剩余阶段并安装网络；不重新生成证书、不 reset、不清理 etcd 或镜像。不健康的本地 API、已初始化集群、已加入其他节点或不明状态仍停止。恢复路径尚需真实节点验收。真实安装 CI 包含错误 Endpoint 初始化失败再用正确配置续装的场景；本地隔离 Linux Docker 测试可通过 `OPSKIT_ENDPOINT_RECOVERY_E2E=1 OPSKIT_ALLOW_PRIVILEGED_INSTALL_E2E=1 bash tests/e2e/docker/run-install.sh` 启用（仅在可丢弃测试主机上使用）。运行时等待要求 CRI 的 RuntimeReady=true，不能只以 info 命令成功为准。单节点模式仅移除 master/control-plane 的 NoSchedule taint，保留其他 taint，并使用 resourceVersion 防止覆盖并发更新；API/权限错误会返回，不再忽略。
 
 管理机向每个节点阶段传递总超时的剩余时间，节点执行器使用同一剩余期限，不会为每个阶段重新开始完整的 45 分钟等待；SSH 中断时仍由节点自身的期限约束子命令。
 
@@ -709,7 +709,7 @@ opskit k8s create --calico-version v3.26.5
 
 沿用该版本官方 BGP + IP-in-IP 默认模式：节点间须允许 TCP 179（BGP）及 IP 协议 4（IP-in-IP），内核需支持对应网络功能；不自动修改防火墙、NetworkManager 或主机安全策略。参考[官方系统要求](https://docs.tigera.io/calico/latest/getting-started/kubernetes/requirements)及[IP 自动探测说明](https://docs.tigera.io/calico/latest/networking/ipam/ip-autodetection)。如需 VXLAN、自定义 MTU 或其他环境设置，请提供经过验证的本地 `manifest`。此覆盖路径不改写内容、不执行 Calico 专用就绪检查，但仍等待所有预期节点 Ready。
 
-新节点已有 `.conf` / `.conflist` / `.json` CNI 配置时拒绝自动替换。重跑会核对目标 Calico 版本，不自动更换网络或 IP 池；已存在 IP 池不会因改环境变量而迁移。所有就绪等待共用部署总超时。内部节点协议已更新为 v3，异构架构的 `nodeBinaries` 必须重新从同一份代码构建。`--dry-run` 不下载、不连接 SSH；本地 `kubeadm init` 维护入口仍只接受已准备的本地清单，不单独触发自动下载。
+新节点已有 `.conf` / `.conflist` / `.json` CNI 配置时拒绝自动替换。重跑会核对目标 Calico 版本，不自动更换网络或 IP 池；已存在 IP 池不会因改环境变量而迁移。所有就绪等待共用部署总超时。内部节点协议已更新为 v2，异构架构的 `nodeBinaries` 必须重新从同一份代码构建。`--dry-run` 不下载、不连接 SSH；本地 `kubeadm init` 维护入口仍只接受已准备的本地清单，不单独触发自动下载。
 
 已验证官方完整清单 31 个对象的渲染语义、摘要、版本/CIDR 拒绝与超时传播；Ubuntu 单节点及 Vagrant 两节点已通过 DNS、Service、Pod 网络和 NetworkPolicy 拒绝/放行，见[单节点记录](k8s-validation-2026-10-24.md)与[两节点记录](validation-2026-10-28.md)。
 

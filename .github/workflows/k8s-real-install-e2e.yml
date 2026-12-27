@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 55
     env:
       OPSKIT_ALLOW_PRIVILEGED_INSTALL_E2E: "1"
+      OPSKIT_ENDPOINT_RECOVERY_E2E: "1"
     steps:
       - uses: actions/checkout@v4
       - name: Confirm disposable GitHub-hosted Linux runner
