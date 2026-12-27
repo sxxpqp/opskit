@@ -232,6 +232,55 @@ func resumeClusterInit(ctx context.Context, c fileConfig, plan clusterNodePlan, 
 	return commandRun(ctx, nil, out, diag, "kubectl", "--kubeconfig", "/etc/kubernetes/admin.conf", "apply", "-f", filepath.Join(root, "network.yaml"))
 }
 
+// A stale Started flag alone is not evidence of cluster ownership. Only
+// reconcile a never-completed master after read-only checks prove that all
+// bootstrap artifacts and runtime sandboxes/containers have been cleared.
 func reconcileClearedMasterState(state *clusterNodeState, root string, verifyCRI func() error) (bool, error) {
-	return false, nil
+	if !state.Started {
+		return false, nil
+	}
+	if _, err := os.Lstat(filepath.Join(root, "etc/kubernetes/admin.conf")); err == nil {
+		return false, nil
+	} else if !os.IsNotExist(err) {
+		return false, err
+	}
+	if !state.Setup || state.CAHash != "" || state.RecoveryEndpoint != "" {
+		return false, errors.New("控制平面 admin.conf 缺失但已有初始化/恢复记录，不自动重建")
+	}
+	if err := kubeadmFreshNodeAt(root); err != nil {
+		return false, err
+	}
+	for _, name := range []string{
+		"etc/kubernetes/bootstrap-kubelet.conf", "etc/kubernetes/controller-manager.conf",
+		"etc/kubernetes/scheduler.conf", "etc/kubernetes/super-admin.conf",
+		"var/lib/kubelet/config.yaml", "var/lib/kubelet/kubeadm-flags.env",
+		"var/lib/kubelet/instance-config.yaml",
+	} {
+		if err := ensureRuntimeAbsent(filepath.Join(root, name)); err != nil {
+			return false, fmt.Errorf("控制平面仍有初始化配置，不自动重建: %w", err)
+		}
+	}
+	for _, name := range []string{"etc/kubernetes/pki", "var/lib/etcd", "var/lib/kubelet/pki", "var/lib/kubelet/pods"} {
+		if err := ensureAbsentOrEmptyDir(filepath.Join(root, name)); err != nil {
+			return false, err
+		}
+	}
+	if err := verifyCRI(); err != nil {
+		return false, err
+	}
+	state.Started = false
+	return true, nil
+}
+
+func verifyClearedMasterCRI(ctx context.Context, socket string) error {
+	for _, args := range [][]string{{"ps", "-a", "-q"}, {"pods", "-q"}} {
+		raw, err := commandOutput(ctx, nil, "crictl", append([]string{"--timeout=5s", "--runtime-endpoint", socket}, args...)...)
+		if err != nil {
+			return fmt.Errorf("无法确认 CRI 已清理，不自动重建: %w", err)
+		}
+		if len(bytes.TrimSpace(raw)) != 0 {
+			return errors.New("CRI 仍存在容器或 Pod sandbox，不自动重建")
+		}
+	}
+	return nil
 }

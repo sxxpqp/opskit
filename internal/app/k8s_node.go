@@ -101,6 +101,18 @@ func newK8sNodeCommand(parent context.Context, out, diag io.Writer) (*cobra.Comm
 			return 1, errors.New("节点 internalAddress 与已有部署不一致，不隐式迁移地址")
 		}
 		state.Address = plan.Address
+		clearedState := false
+		if plan.Master {
+			clearedState, err = reconcileClearedMasterState(&state, "/", func() error {
+				return verifyClearedMasterCRI(ctx, clusterCRISocket(c.K8s.Kubernetes.ContainerManager))
+			})
+			if err != nil {
+				return 1, fmt.Errorf("检查已清理的未完成控制平面: %w", err)
+			}
+			if clearedState {
+				fmt.Fprintln(out, "检测到已清理的未完成控制平面，允许重建初始化记录；保留已安装组件和镜像")
+			}
+		}
 		fingerprint := clusterFingerprint(c.K8s)
 		changed := state.Fingerprint != "" && state.Fingerprint != fingerprint
 		var recoveryEndpoint string
@@ -172,7 +184,7 @@ func newK8sNodeCommand(parent context.Context, out, diag io.Writer) (*cobra.Comm
 			}
 			if state.Setup {
 				err = verifyClusterInstalled(ctx, c)
-				if err == nil && changed && !recoverInit {
+				if err == nil && (changed || clearedState) && !recoverInit {
 					err = save()
 				}
 				break

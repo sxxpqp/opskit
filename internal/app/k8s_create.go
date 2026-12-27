@@ -21,7 +21,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const clusterNodeProtocol = "opskit-k8s-node-v3"
+const clusterNodeProtocol = "opskit-k8s-node-v4"
 
 type clusterNodePlan struct {
 	Nodes   []string `json:"nodes"`
