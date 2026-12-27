@@ -546,7 +546,7 @@ k8s:
     etcd: [master1]
     master: [master1]
     # worker: [worker1]
-  controlPlaneEndpoint: {address: 192.168.10.10, port: 6443}
+  controlPlaneEndpoint: {address: "", port: 6443} # 默认采用 master 的 internalAddress
   kubernetes: {version: v1.24.7, containerManager: containerd, clusterName: cluster.local}
   network:
     kubePodsCIDR: 10.244.0.0/16
@@ -615,7 +615,7 @@ Linux 同架构管理机直接分发当前 opskit 可执行文件。非 Linux �
 
 控制平面初始化后应用网络清单，所有节点加入后自动路径等待 Calico DaemonSet 和控制器就绪；生成短期 token（30 分钟）及 CA 公钥摘要，自动传给 worker 完成 kubeadm join，随后撤销本次 token。join 凭据只存在于受保护的传输文件和临时配置中，正常结束/失败尽力清除；日志过滤 join token。管理机断电等无法执行清理时，token 仍受 TTL 限制。不会跳过发现过程中的 CA 校验。
 
-管理机保存 0600 kubeconfig 和阶段日志，默认位置 `~/.opskit/clusters/<name>`，不覆盖用户 ~/.kube/config。每个节点在 `/var/lib/opskit/clusters/<name>/state.json` 记录阶段、目标版本指纹及集群 CA；重跑核对实际工具版本和 CA，跳过已完成安装，已加入目标集群的 worker 不重复加入。版本/网络目标发生变化、属于其他集群、存在未管理的配置或 kubeadm/kubelet/crictl 半安装工具时明确报错，不盲目升级/覆盖/reset。若进程被强制终止留下 deploy.lock，需先确认没有部署运行再人工处理。
+管理机保存 0600 kubeconfig 和阶段日志，默认位置 `~/.opskit/clusters/<name>`，不覆盖用户 ~/.kube/config。每个节点在 `/var/lib/opskit/clusters/<name>/state.json` 记录阶段、目标版本指纹及集群 CA；重跑核对实际工具版本和 CA，跳过已完成安装，已加入目标集群的 worker 不重复加入。已初始化/已加入集群的版本或网络目标变化、属于其他集群、存在未管理的配置或 kubeadm/kubelet/crictl 半安装工具时明确报错，不盲目升级/覆盖/reset。未开始 init/join 且实际节点尚无集群配置时，允许修正目标配置并保存新指纹；已经安装的组件仍必须通过版本校验。若进程被强制终止留下 deploy.lock，需先确认没有部署运行再人工处理。
 
 最终按配置中的节点名称逐一确认 Ready；缺失节点不视为成功。KubeSphere 仅 enabled=true 时安装，沿用前置条件和已有实例保护，不能将创建集群当作升级 KS 的入口。用户选择开启 KS 时仍需提供可用的默认或指定 StorageClass。
 
@@ -623,7 +623,7 @@ Linux 同架构管理机直接分发当前 opskit 可执行文件。非 Linux �
 
 已验证本地 SSH 认证、sudo stdin、下载/离线校验和模拟编排；Ubuntu Vagrant 两节点已通过实际安装、worker 加入、重复部署、跨节点 DNS/Service/Pod 网络与网络策略，见[2026-10-28 记录](validation-2026-10-28.md)。这不代表物理生产环境、所有版本或架构均通过；KS 端到端安装仍需验收，HA、升级、删除和 SSH 密码交互输入尚未实现。
 
-重跑控制平面初始化时先核对服务端实际 Kubernetes 版本，再应用网络清单，版本不匹配直接停止。运行时等待要求 CRI 的 RuntimeReady=true，不能只以 info 命令成功为准。单节点模式仅移除 master/control-plane 的 NoSchedule taint，保留其他 taint，并使用 resourceVersion 防止覆盖并发更新；API/权限错误会返回，不再忽略。
+重跑控制平面初始化时先核对服务端实际 Kubernetes 版本，再应用网络清单，版本不匹配直接停止。早期 init 因错误 Endpoint 超时且没有上传 kubeadm-config 或注册节点时，允许仅将 Endpoint 改为 master 的 internalAddress:6443；须通过新地址的 TLS、API readyz、版本和实际 CA 检查，原配置指纹除 Endpoint 外必须一致。恢复先持久化旧地址，再原子更新 admin.conf/kubelet.conf，重启 kubelet，续跑 kubeadm 剩余阶段并安装网络；不重新生成证书、不 reset、不清理 etcd 或镜像。不健康的本地 API、已初始化集群、已加入其他节点或不明状态仍停止。恢复路径尚需真实节点验收。运行时等待要求 CRI 的 RuntimeReady=true，不能只以 info 命令成功为准。单节点模式仅移除 master/control-plane 的 NoSchedule taint，保留其他 taint，并使用 resourceVersion 防止覆盖并发更新；API/权限错误会返回，不再忽略。
 
 管理机向每个节点阶段传递总超时的剩余时间，节点执行器使用同一剩余期限，不会为每个阶段重新开始完整的 45 分钟等待；SSH 中断时仍由节点自身的期限约束子命令。
 
@@ -709,7 +709,7 @@ opskit k8s create --calico-version v3.26.5
 
 沿用该版本官方 BGP + IP-in-IP 默认模式：节点间须允许 TCP 179（BGP）及 IP 协议 4（IP-in-IP），内核需支持对应网络功能；不自动修改防火墙、NetworkManager 或主机安全策略。参考[官方系统要求](https://docs.tigera.io/calico/latest/getting-started/kubernetes/requirements)及[IP 自动探测说明](https://docs.tigera.io/calico/latest/networking/ipam/ip-autodetection)。如需 VXLAN、自定义 MTU 或其他环境设置，请提供经过验证的本地 `manifest`。此覆盖路径不改写内容、不执行 Calico 专用就绪检查，但仍等待所有预期节点 Ready。
 
-新节点已有 `.conf` / `.conflist` / `.json` CNI 配置时拒绝自动替换。重跑会核对目标 Calico 版本，不自动更换网络或 IP 池；已存在 IP 池不会因改环境变量而迁移。所有就绪等待共用部署总超时。内部节点协议已更新为 v2，异构架构的 `nodeBinaries` 必须重新从同一份代码构建。`--dry-run` 不下载、不连接 SSH；本地 `kubeadm init` 维护入口仍只接受已准备的本地清单，不单独触发自动下载。
+新节点已有 `.conf` / `.conflist` / `.json` CNI 配置时拒绝自动替换。重跑会核对目标 Calico 版本，不自动更换网络或 IP 池；已存在 IP 池不会因改环境变量而迁移。所有就绪等待共用部署总超时。内部节点协议已更新为 v3，异构架构的 `nodeBinaries` 必须重新从同一份代码构建。`--dry-run` 不下载、不连接 SSH；本地 `kubeadm init` 维护入口仍只接受已准备的本地清单，不单独触发自动下载。
 
 已验证官方完整清单 31 个对象的渲染语义、摘要、版本/CIDR 拒绝与超时传播；Ubuntu 单节点及 Vagrant 两节点已通过 DNS、Service、Pod 网络和 NetworkPolicy 拒绝/放行，见[单节点记录](k8s-validation-2026-10-24.md)与[两节点记录](validation-2026-10-28.md)。
 

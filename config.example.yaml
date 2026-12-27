@@ -149,7 +149,7 @@ k8s:
     master: [master1]
     # worker: [worker1, worker2]  # 与 hosts 中对应节点一起取消注释即可自动加入
   controlPlaneEndpoint:
-    address: 192.168.10.10
+    address: ""  # 留空自动采用 master 的 internalAddress；仅填写实际可访问的 VIP/LB 地址
     port: 6443
   kubernetes:
     version: v1.24.7  # kubeadm/kubelet/kubectl 统一使用此版本，不提供独立版本字段

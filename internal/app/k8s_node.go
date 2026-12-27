@@ -25,13 +25,14 @@ import (
 )
 
 type clusterNodeState struct {
-	Address     string `json:"address"`
-	Fingerprint string `json:"fingerprint"`
-	Cluster     string `json:"cluster"`
-	Host        string `json:"host"`
-	Setup       bool   `json:"setup"`
-	Started     bool   `json:"started"`
-	CAHash      string `json:"caHash"`
+	Address          string `json:"address"`
+	Fingerprint      string `json:"fingerprint"`
+	Cluster          string `json:"cluster"`
+	Host             string `json:"host"`
+	Setup            bool   `json:"setup"`
+	Started          bool   `json:"started"`
+	CAHash           string `json:"caHash"`
+	RecoveryEndpoint string `json:"recoveryEndpoint,omitempty"`
 }
 
 func newK8sNodeCommand(parent context.Context, out, diag io.Writer) (*cobra.Command, error) {
@@ -101,10 +102,29 @@ func newK8sNodeCommand(parent context.Context, out, diag io.Writer) (*cobra.Comm
 		}
 		state.Address = plan.Address
 		fingerprint := clusterFingerprint(c.K8s)
-		if _, err = planClusterFingerprintRecovery(state, c.K8s, plan, ""); err != nil {
+		changed := state.Fingerprint != "" && state.Fingerprint != fingerprint
+		var recoveryEndpoint string
+		if changed && state.Started && state.Setup && state.CAHash == "" && plan.Master {
+			recoveryEndpoint = state.RecoveryEndpoint
+			if recoveryEndpoint == "" {
+				recoveryEndpoint, err = clusterKubeconfigEndpoint("/etc/kubernetes/admin.conf")
+				if err != nil {
+					return 1, fmt.Errorf("无法确认原控制平面地址，不改写已有集群: %w", err)
+				}
+			}
+		}
+		recoverInit, err := planClusterFingerprintRecovery(state, c.K8s, plan, recoveryEndpoint)
+		if err != nil {
 			return 1, err
 		}
-		state.Fingerprint = fingerprint
+		if changed && !recoverInit {
+			if err = kubeadmFreshNode(); err != nil {
+				return 1, fmt.Errorf("配置变更仅允许未初始化/加入的节点: %w", err)
+			}
+		}
+		if !recoverInit {
+			state.Fingerprint = fingerprint
+		}
 		save := func() error {
 			raw, err := json.Marshal(state)
 			if err != nil {
@@ -143,12 +163,18 @@ func newK8sNodeCommand(parent context.Context, out, diag io.Writer) (*cobra.Comm
 			if err == nil {
 				err = probeClusterInstalled(ctx, c)
 			}
+			if err == nil && recoverInit {
+				err = verifyClusterInitRecovery(ctx, c, plan, state, recoveryEndpoint)
+			}
 		case "setup":
 			if err = owned(); err != nil {
 				break
 			}
 			if state.Setup {
 				err = verifyClusterInstalled(ctx, c)
+				if err == nil && changed && !recoverInit {
+					err = save()
+				}
 				break
 			}
 			if err = run("kubeadm", "prepare"); err != nil {
@@ -194,7 +220,23 @@ func newK8sNodeCommand(parent context.Context, out, diag io.Writer) (*cobra.Comm
 			if err = owned(); err != nil {
 				break
 			}
-			if _, e := os.Stat("/etc/kubernetes/admin.conf"); e != nil {
+			if recoverInit {
+				if err = verifyClusterInitRecovery(ctx, c, plan, state, recoveryEndpoint); err != nil {
+					break
+				}
+				// Persist the old endpoint before changing either kubeconfig. If a
+				// later phase fails, the same target can resume without losing proof.
+				state.RecoveryEndpoint = recoveryEndpoint
+				if err = save(); err != nil {
+					break
+				}
+				fmt.Fprintf(out, "恢复未完成的控制平面初始化: %s -> %s；保留证书、etcd 和镜像，不 reset\n", recoveryEndpoint, c.Kubeadm.ControlPlaneEndpoint)
+				if err = resumeClusterInit(ctx, c, plan, recoveryEndpoint, *root, out, diag); err != nil {
+					break
+				}
+				state.Fingerprint = fingerprint
+				state.RecoveryEndpoint = ""
+			} else if _, e := os.Stat("/etc/kubernetes/admin.conf"); e != nil {
 				state.Started = true
 				if err = save(); err != nil {
 					break
@@ -777,9 +819,3 @@ func singleNodeTaintPatch(raw []byte) ([]byte, error) {
 	return json.Marshal(map[string]any{"metadata": map[string]string{"resourceVersion": node.Metadata.Version}, "spec": map[string]any{"taints": kept}})
 }
 
-func planClusterFingerprintRecovery(state clusterNodeState, c clusterSettings, plan clusterNodePlan, oldEndpoint string) (bool, error) {
-	if state.Fingerprint != "" && state.Fingerprint != clusterFingerprint(c) {
-		return false, errors.New("节点目标版本/网络与已有部署不一致，不隐式升级或更改集群")
-	}
-	return false, nil
-}
