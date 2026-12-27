@@ -305,3 +305,46 @@ func TestOpenEBSUninstallProtectsStorageAndOnlyDeletesManifestObjects(t *testing
 		})
 	}
 }
+
+func TestOpenEBSStandaloneHostpath(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", "")
+	resources, err := validateOpenEBSManifest(openEBSHostpathManifest)
+	if err != nil || len(resources) != 6 {
+		t.Fatal(len(resources), err)
+	}
+	for _, resource := range resources {
+		if resource.Kind == "CustomResourceDefinition" || resource.Kind == "DaemonSet" {
+			t.Fatal("unexpected legacy component", resource.Kind)
+		}
+	}
+	if _, err := validateOpenEBSManifest([]byte(strings.Replace(string(openEBSHostpathManifest), `value: "hostpath"`, `value: "device"`, 1))); err == nil {
+		t.Fatal("device class accepted")
+	}
+	if code, err, out := workflowRun(t, "openebs", "install", "--hostpath-only", "--dry-run"); code != 0 || err != nil || !strings.Contains(out, "4.3.0") {
+		t.Fatal(code, err, out)
+	}
+	config := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(config, []byte("schema_version: 1\nopenebs:\n  hostpath_only: true\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if code, err, out := workflowRun(t, "openebs", "install", "--config", config, "--dry-run"); code != 0 || err != nil || !strings.Contains(out, "4.3.0") {
+		t.Fatal(code, err, out)
+	}
+	manifest := filepath.Join(t.TempDir(), "hostpath.yaml")
+	if err := os.WriteFile(manifest, openEBSHostpathManifest, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if code, err, _ := workflowRun(t, "openebs", "install", "--hostpath-only", "--manifest", manifest, "--dry-run"); code != 2 || err == nil {
+		t.Fatal("conflicting manifest accepted", code, err)
+	}
+	dir := fakeTools(t)
+	t.Setenv("OPSKIT_FAKE_CURRENT_CONTEXT", "openebs-test")
+	if code, err, out := workflowRun(t, "openebs", "install", "--hostpath-only", "--set-default"); code != 0 || err != nil || !strings.Contains(out, "已就绪") {
+		t.Fatal(code, err, out)
+	}
+	events, err := os.ReadFile(filepath.Join(dir, "events"))
+	if err != nil || strings.Contains(string(events), "rollout status daemonset") || strings.Contains(string(events), "condition=Established") || !strings.Contains(string(events), "rollout status deployment/openebs-localpv-provisioner") {
+		t.Fatal(err, string(events))
+	}
+}

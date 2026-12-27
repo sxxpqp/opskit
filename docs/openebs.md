@@ -1,12 +1,28 @@
-# OpenEBS Operator 安装
+# OpenEBS Operator 与独立 LocalPV Hostpath 安装
 
 v0.1.15 提供 `opskit openebs install`。使用 kubectl 应用官方 3.x `openebs-operator.yaml`，不需要 Helm 或 OLM。
 
-## 安装范围
+## 独立 Hostpath（待发布）
+
+旧版 3.x 的镜像无法拉取时，可选用内嵌独立 LocalPV 清单，不需要 Helm、NDM、NDM CRD 或下载外部 YAML。使用 Docker Hub 的 `docker.io/openebs/provisioner-localpv:4.3.0` 和上游 v4.3.0 Chart 配置的 `docker.io/openebs/linux-utils:4.2.0`。选择 4.3.0 是因为可查到官方稳定镜像标签；不是对 4.1.0 的实际验收结论。仅提供节点本地 Hostpath，默认路径 /var/openebs/local，StorageClass 回收策略 Delete，非默认类。
+
+```sh
+opskit openebs install --hostpath-only --dry-run
+opskit openebs install --hostpath-only --set-default
+opskit openebs uninstall --hostpath-only --dry-run
+```
+
+也可设置 `openebs.hostpath_only: true`，安装和卸载保持一致。内嵌清单随二进制版本固定，不走 Nexus 下载，也不改变节点镜像代理。可选[仓库 YAML](../internal/app/openebs-hostpath.yaml)用于离线或自定义镜像：下载后修改 provisioner 的 image 和 OPENEBS_IO_HELPER_IMAGE 指向已验证的自有仓库，使用 `opskit openebs install --hostpath-only=false --manifest openebs-hostpath.yaml --set-default`；卸载同样指定该文件。两个镜像都需要可拉取，helper 在 PVC 创建／删除时使用；容器运行时的 429 需单独排查，不能保证换版本就解决限流。
+
+从旧版切换前，在原集群先用原安装清单执行 `opskit openebs uninstall --hostpath-only=false --dry-run`，确认不存在 OpenEBS PVC/PV/BlockDeviceClaim，并停止创建新 PVC，再执行原卸载命令。不要直接覆盖旧版或删除命名空间、节点数据。若存在卷，须先备份和迁移，当前入口不支持原地升级。旧版 v0.1.26 尚无 --hostpath-only，使用其原卸载命令即可。
+
+首次安装仍会拒绝覆盖同名资源，等待 Deployment rollout；独立清单不等待 NDM CRD。安装后必须实际创建 PVC 和消费 Pod，验证读写和重建。Kubernetes v1.24.7 的真实运行、镜像下载及 PVC 供给暂未验收。
+
+## 旧版安装范围
 
 本项目主要用这条 Operator 路径为 KubeSphere 3.x 提供持久存储。当前内嵌 KubeSphere 安装入口固定支持 v3.4.1；需要先有可用且唯一的默认 StorageClass，衔接步骤见下一节。
 
-默认清单固定到官方仓库提交 `4143c90d07948b84024a7a00c790ce1449e244e1`，其整体标签为 3.5.0，Local PV provisioner 镜像为 3.4.0、NDM 为 2.1.0。不同组件标签不等于统一镜像版本。当前 4.x 安装文档主要采用 Helm，本命令不实现该路径。
+默认清单固定到官方仓库提交 `4143c90d07948b84024a7a00c790ce1449e244e1`，其整体标签为 3.5.0，Local PV provisioner 镜像为 3.4.0、NDM 为 2.1.0。不同组件标签不等于统一镜像版本。4.x 完整套件主要采用 Helm，本命令不安装该完整套件。
 
 清单创建 `openebs` namespace、ServiceAccount/RBAC、BlockDevice/BlockDeviceClaim CRD、NDM 与 Operator、导出器、Local PV provisioner 和 `openebs-hostpath`／`openebs-device` StorageClass。需要集群管理权限、可运行这些镜像的 Linux 节点及可用的 Pod 网络。镜像源由节点现有容器运行时配置决定，下载 YAML 的代理不替代镜像代理。
 
@@ -36,7 +52,7 @@ opskit openebs uninstall --kubeconfig /etc/kubernetes/admin.conf
 
 预览会连接集群进行只读检查，未指定本地清单时也会读取或下载缓存中的清单。命令定位清单内由 `kubectl apply` 管理的资源，发现 Helm 归属或不匹配的应用记录时停止。任何仍使用 OpenEBS 的 PVC、PV 或 BlockDeviceClaim 都会阻止卸载。请先备份或迁移现有业务卷，并在卸载期间停止创建新的 OpenEBS PVC。若 OpenEBS 原本是默认 StorageClass，请确认后续 PVC 的目标存储类。
 
-卸载移除清单中的工作负载、RBAC、两项 NDM CRD 和存储类，保留 `openebs` 命名空间及节点数据目录。遇到不完整卸载时可用同一份清单重试，已经删除的对象会跳过。该命令用于 3.x Operator YAML 安装；Helm 安装按[对应版本的卸载指南](https://openebs.io/docs/main/user-guides/uninstall)处理。
+卸载移除清单中的工作负载、RBAC、两项 NDM CRD 和存储类，保留 `openebs` 命名空间及节点数据目录。遇到不完整卸载时可用同一份清单重试，已经删除的对象会跳过。该命令用于 3.x Operator YAML 或独立 Hostpath YAML 安装；Helm 安装按[对应版本的卸载指南](https://openebs.io/docs/main/user-guides/uninstall)处理。
 
 ## 为 KubeSphere 3.x 准备存储
 
@@ -66,7 +82,8 @@ sudo kubectl --kubeconfig /etc/kubernetes/admin.conf annotate storageclass opene
 
 ```yaml
 openebs:
-  manifest: ""       # 可选，本地 NDM + Local PV Operator 清单
+  hostpath_only: false # true 使用内嵌独立 LocalPV 4.x
+  manifest: ""       # 可选，本地清单，与 hostpath_only 互斥
   set_default: false
 install:
   download_dir: /opt/opskit/downloads
@@ -79,7 +96,7 @@ install:
 
 `install.openebs.fallback_urls` 配置备用清单完整 URL。模板默认同时将 Nexus 保留为备用，因此通过 CLI／环境变量／YAML 指定 GitHub 等其他主源后，下载失败或单源 60 秒超时会继续尝试 Nexus；`[]` 禁用备用源。主源与备用相同会去重，不重复请求。所有尝试共用命令总超时，父任务取消后不再回退；每次尝试独立缓冲，未完成的内容不拼接到下一源。所有源必须通过同一 SHA-256，摘要不匹配立即停止，修改集群前退出。
 
-`--manifest` 或 `openebs.manifest` 指定本地文件时不下载、不改写文件；本地文件视为用户提供的安装内容，仍检查 namespace、必需的 NDM／Local PV／CRD／StorageClass 结构。YAML 相对路径基于配置文件目录，CLI 相对路径基于当前目录。固定支持 `openebs` namespace，不支持直接传入其他引擎或 4.x Helm 渲染清单。
+`--manifest` 或 `openebs.manifest` 指定本地文件时不下载、不改写文件；本地文件视为用户提供的安装内容，仍检查 namespace、必需的旧版 NDM／Local PV／CRD／StorageClass，或独立 Hostpath 的六个对象。YAML 相对路径基于配置文件目录，CLI 相对路径基于当前目录。固定支持 `openebs` namespace，不支持直接传入其他引擎或完整 4.x Helm 渲染清单。
 
 ## 默认 StorageClass
 

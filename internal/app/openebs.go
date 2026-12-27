@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -17,9 +18,13 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+//go:embed openebs-hostpath.yaml
+var openEBSHostpathManifest []byte
+
 type openEBSSettings struct {
-	Manifest   string `yaml:"manifest"`
-	SetDefault bool   `yaml:"set_default"`
+	HostpathOnly bool   `yaml:"hostpath_only"`
+	Manifest     string `yaml:"manifest"`
+	SetDefault   bool   `yaml:"set_default"`
 }
 
 type openEBSResource struct {
@@ -40,21 +45,22 @@ func newOpenEBSCommand(parent context.Context, action string, out, diag io.Write
 		return nil, err
 	}
 	uninstall := action == "uninstall"
-	cmd := &cobra.Command{Use: action, Long: `通过官方 3.x Operator YAML 安装 NDM 和 Local PV，不使用 Helm。
+	cmd := &cobra.Command{Use: action, Long: `安装旧版 NDM + Local PV，或 --hostpath-only 安装独立 LocalPV 4.x，不使用 Helm。
 固定 openebs namespace；不安装 cStor、Jiva、Mayastor，不格式化或自动分配裸盘。
 仅用于首次安装，拒绝覆盖已有同名资源；默认不修改默认 StorageClass。
 --set-default 显式设置 openebs-hostpath；存在其他默认类时拒绝。
 下载失败或单源超时后使用 install.openebs.fallback_urls；摘要不匹配立即停止。
 --dry-run 仅检查本地配置和本地清单，不连接集群、不下载。`}
 	if uninstall {
-		cmd.Long = `卸载由 OpenEBS 3.x Operator YAML 创建的 NDM 和 Local PV 组件。
+		cmd.Long = `卸载由同一 OpenEBS YAML 创建的组件；独立 Hostpath 使用 --hostpath-only。
 复用安装清单和 SHA-256 校验。发现 OpenEBS PVC、PV 或 BlockDeviceClaim 时拒绝卸载。
 仅移除清单列出的已应用资源，保留 openebs 命名空间和节点数据目录。
 --dry-run 执行只读预检并列出资源，不删除。`
 	}
 	f := cmd.Flags()
 	config := f.String("config", defaultConfigPath, "统一 YAML 配置")
-	manifest := f.String("manifest", "", "本地 Operator YAML；默认 openebs.manifest，不改写")
+	manifest := f.String("manifest", "", "本地 OpenEBS YAML；默认 openebs.manifest，不改写")
+	hostpathOnly := f.Bool("hostpath-only", false, "使用内嵌独立 LocalPV Hostpath 清单；openebs.hostpath_only")
 	source := f.String("operator-url", defaults.Install.OpenEBS.OperatorURL, "Operator YAML 地址；OPENEBS_OPERATOR_URL / install.openebs.operator_url")
 	checksum := f.String("sha256", defaults.Install.OpenEBS.SHA256, "下载清单 SHA-256；install.openebs.sha256，下载时必填")
 	kubeconfig := f.String("kubeconfig", "", "kubeconfig 路径；默认遵循 kubectl")
@@ -77,6 +83,7 @@ func newOpenEBSCommand(parent context.Context, action string, out, diag io.Write
 			return 2, err
 		}
 		setConfigFlag(f, "manifest", c.OpenEBS.Manifest)
+		setConfigFlag(f, "hostpath-only", strconv.FormatBool(c.OpenEBS.HostpathOnly))
 		setConfigFlag(f, "set-default", strconv.FormatBool(c.OpenEBS.SetDefault))
 		setEnvFlag(f, "operator-url", "OPENEBS_OPERATOR_URL")
 		setConfigFlag(f, "operator-url", c.Install.OpenEBS.OperatorURL)
@@ -85,7 +92,13 @@ func newOpenEBSCommand(parent context.Context, action string, out, diag io.Write
 			c.Install.OpenEBS.FallbackURLs = defaults.Install.OpenEBS.FallbackURLs
 		}
 		var raw []byte
-		if *manifest != "" {
+		if *hostpathOnly && *manifest != "" {
+			return 2, errors.New("--hostpath-only 与 --manifest 不能同时使用；自定义清单请单独使用 --manifest")
+		}
+		if *hostpathOnly {
+			raw = openEBSHostpathManifest
+			_, err = validateOpenEBSManifest(raw)
+		} else if *manifest != "" {
 			raw, err = os.ReadFile(*manifest)
 			if err == nil {
 				_, err = validateOpenEBSManifest(raw)
@@ -106,11 +119,13 @@ func newOpenEBSCommand(parent context.Context, action string, out, diag io.Write
 			return 2, err
 		}
 		if uninstall {
-			fmt.Fprintln(out, "OpenEBS 3.x Operator 卸载；namespace=openebs")
+			fmt.Fprintln(out, "OpenEBS 卸载；namespace=openebs")
 		} else {
-			fmt.Fprintf(out, "OpenEBS 3.x Operator；namespace=openebs；默认存储类=%t；等待就绪=%t\n", setDefault, wait)
+			fmt.Fprintf(out, "OpenEBS；namespace=openebs；默认存储类=%t；等待就绪=%t\n", setDefault, wait)
 		}
-		if *manifest != "" {
+		if *hostpathOnly {
+			fmt.Fprintln(out, "内嵌 Hostpath 清单：LocalPV 4.3.0 / linux-utils 4.2.0；不下载 YAML")
+		} else if *manifest != "" {
 			fmt.Fprintln(out, "本地清单:", *manifest)
 		} else {
 			fmt.Fprintln(out, "清单下载地址:", *source)
@@ -120,7 +135,7 @@ func newOpenEBSCommand(parent context.Context, action string, out, diag io.Write
 		}
 		ctx, cancel := context.WithTimeout(parent, *timeout)
 		defer cancel()
-		if *manifest == "" {
+		if *manifest == "" && !*hostpathOnly {
 			downloads := c.Install.DownloadDir
 			if downloads == "" {
 				downloads, err = defaultDownloadDir()
@@ -180,7 +195,7 @@ func newOpenEBSCommand(parent context.Context, action string, out, diag io.Write
 			}
 		}
 		if wait {
-			fmt.Fprintln(out, "OpenEBS Operator 与 Local PV 工作负载已就绪；StorageClass: openebs-hostpath（节点本地存储）。")
+			fmt.Fprintln(out, "OpenEBS Local PV 工作负载已就绪；StorageClass: openebs-hostpath（节点本地存储）。")
 		} else {
 			fmt.Fprintln(out, "OpenEBS Operator 清单已提交；未等待就绪。")
 		}
@@ -267,7 +282,43 @@ func validateOpenEBSManifest(raw []byte) ([]openEBSResource, error) {
 		seen[key] = true
 		resources = append(resources, resource)
 	}
-	for _, required := range []string{"Namespace/openebs", "Deployment/openebs-ndm-operator", "Deployment/openebs-localpv-provisioner", "DaemonSet/openebs-ndm", "CustomResourceDefinition/blockdevices.openebs.io", "CustomResourceDefinition/blockdeviceclaims.openebs.io", "StorageClass/openebs-hostpath"} {
+	requiredObjects := []string{"Namespace/openebs", "Deployment/openebs-localpv-provisioner", "StorageClass/openebs-hostpath"}
+	// A standalone Hostpath manifest has exactly these six objects. Any
+	// legacy NDM object keeps the existing full Operator validation.
+	hostpathObjects := append(append([]string{}, requiredObjects...), "ServiceAccount/openebs-localpv-provisioner", "ClusterRole/openebs-localpv-provisioner", "ClusterRoleBinding/openebs-localpv-provisioner")
+	standalone := len(seen) == len(hostpathObjects)
+	for _, key := range hostpathObjects {
+		standalone = standalone && seen[key]
+	}
+	if standalone {
+		for _, resource := range resources {
+			if resource.Kind != "StorageClass" {
+				continue
+			}
+			var config []struct {
+				Name  string `yaml:"name"`
+				Value string `yaml:"value"`
+			}
+			if err := yaml.Unmarshal([]byte(resource.Metadata.Annotations["cas.openebs.io/config"]), &config); err != nil {
+				return nil, fmt.Errorf("Hostpath StorageClass 配置无效: %w", err)
+			}
+			storageType := ""
+			for _, item := range config {
+				if item.Name == "StorageType" {
+					if storageType != "" {
+						return nil, errors.New("Hostpath StorageClass StorageType 重复")
+					}
+					storageType = item.Value
+				}
+			}
+			if storageType != "hostpath" {
+				return nil, errors.New("独立 LocalPV 清单只允许 hostpath 存储类型")
+			}
+		}
+	} else {
+		requiredObjects = append(requiredObjects, "Deployment/openebs-ndm-operator", "DaemonSet/openebs-ndm", "CustomResourceDefinition/blockdevices.openebs.io", "CustomResourceDefinition/blockdeviceclaims.openebs.io")
+	}
+	for _, required := range requiredObjects {
 		if !seen[required] {
 			return nil, fmt.Errorf("OpenEBS Operator 清单缺少 %s", required)
 		}

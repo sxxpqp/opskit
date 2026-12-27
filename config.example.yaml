@@ -17,7 +17,8 @@ update:
 
 
 openebs:
-  manifest: ""  # 可选，本地 Operator 清单；不改写，仅支持 openebs namespace 的 NDM + Local PV 配置
+  hostpath_only: false  # true 使用内嵌独立 LocalPV 4.3.0 Hostpath 清单；安装/卸载保持一致
+  manifest: ""  # 可选，本地旧版 Operator 或独立 Hostpath 清单；与 hostpath_only 互斥
   set_default: false  # 为 KubeSphere 3.4.1 准备存储时设为 true，或 install 加 --set-default；有其他默认类时拒绝
 
 argocd:
