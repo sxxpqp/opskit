@@ -339,6 +339,7 @@ func TestOpenEBSStandaloneHostpath(t *testing.T) {
 		t.Fatal("conflicting manifest accepted", code, err)
 	}
 	dir := fakeTools(t)
+	t.Setenv("OPSKIT_FAKE_CURRENT_CONTEXT", "openebs-test")
 	if code, err, out := workflowRun(t, "openebs", "install", "--hostpath-only", "--set-default"); code != 0 || err != nil || !strings.Contains(out, "已就绪") {
 		t.Fatal(code, err, out)
 	}
