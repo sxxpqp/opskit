@@ -202,6 +202,8 @@ Linux 同架构管理机可分发当前 opskit；macOS／Windows 或异构管理
 
 ### OpenEBS 存储安装
 
+源码版（待发布）首次安装 3.x 时可执行 `opskit openebs install --provisioner-image swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/openebs/provisioner-localpv:3.4.0`。校验下载清单后仅在内存替换 LocalPV 镜像，保留 3.4.0 标签；与 `--manifest`、`--hostpath-only` 互斥。卸载沿用默认清单。默认 3.x 安装等待 LocalPV Deployment 失败时会提示换源命令；已有 Deployment 请直接更新其镜像。
+
 用于为 KubeSphere v3.4.1 准备存储时，首次安装 OpenEBS 加 `--set-default`，再执行 `opskit kubesphere install --version v3.4.1 --storage-class openebs-hostpath`。完整预检与已安装 OpenEBS 的处理步骤见[衔接指南](docs/openebs.md#为-kubesphere-3x-准备存储)。
 
 ```sh

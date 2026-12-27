@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -65,10 +66,12 @@ func newOpenEBSCommand(parent context.Context, action string, out, diag io.Write
 	checksum := f.String("sha256", defaults.Install.OpenEBS.SHA256, "下载清单 SHA-256；install.openebs.sha256，下载时必填")
 	kubeconfig := f.String("kubeconfig", "", "kubeconfig 路径；默认遵循 kubectl")
 	clusterContext := f.String("context", "", "Kubernetes context；默认固定 current-context")
+	var provisionerImage string
 	var setDefault, wait, dry bool
 	if uninstall {
 		f.BoolVar(&dry, "dry-run", false, "读取清单和集群状态，只预览卸载")
 	} else {
+		f.StringVar(&provisionerImage, "provisioner-image", "", "下载的 3.x 清单使用的 LocalPV 完整镜像地址，保留 :3.4.0")
 		f.BoolVar(&setDefault, "set-default", false, "将 openebs-hostpath 设为默认；openebs.set_default")
 		f.BoolVar(&wait, "wait", true, "等待 CRD、Deployment 和 DaemonSet 就绪")
 		f.BoolVar(&dry, "dry-run", false, "仅预览，不下载、不连接集群")
@@ -130,6 +133,12 @@ func newOpenEBSCommand(parent context.Context, action string, out, diag io.Write
 		} else {
 			fmt.Fprintln(out, "清单下载地址:", *source)
 		}
+		if provisionerImage != "" {
+			if *hostpathOnly || *manifest != "" || !regexp.MustCompile(`^[a-z0-9][a-z0-9._:-]*(/[a-z0-9][a-z0-9._-]*)+:3\.4\.0$`).MatchString(provisionerImage) {
+				return 2, errors.New("--provisioner-image 仅支持下载的 3.x 清单，请指定带 :3.4.0 的完整镜像地址")
+			}
+			fmt.Fprintln(out, "LocalPV 镜像:", provisionerImage)
+		}
 		if dry && !uninstall {
 			return 0, nil
 		}
@@ -151,6 +160,12 @@ func newOpenEBSCommand(parent context.Context, action string, out, diag io.Write
 		resources, err := validateOpenEBSManifest(raw)
 		if err != nil {
 			return 1, err
+		}
+		if provisionerImage != "" {
+			raw, err = replaceOpenEBSProvisioner(raw, provisionerImage)
+			if err != nil {
+				return 1, err
+			}
 		}
 		kube, err := selectedKubectl(ctx, *kubeconfig, *clusterContext, out)
 		if err != nil {
@@ -181,7 +196,7 @@ func newOpenEBSCommand(parent context.Context, action string, out, diag io.Write
 			return taskError(ctx, err)
 		}
 		if wait {
-			if err := waitOpenEBS(ctx, kube, resources, out); err != nil {
+			if err := waitOpenEBS(ctx, kube, resources, out, *manifest == "" && !*hostpathOnly && provisionerImage == ""); err != nil {
 				return taskError(ctx, err)
 			}
 		}
@@ -378,7 +393,7 @@ func checkOpenEBSDefault(kube func(...string) ([]byte, error)) error {
 	return nil
 }
 
-func waitOpenEBS(ctx context.Context, kube func(...string) ([]byte, error), resources []openEBSResource, out io.Writer) error {
+func waitOpenEBS(ctx context.Context, kube func(...string) ([]byte, error), resources []openEBSResource, out io.Writer, suggestMirror bool) error {
 	for _, resource := range resources {
 		var args []string
 		switch resource.Kind {
@@ -400,8 +415,20 @@ func waitOpenEBS(ctx context.Context, kube func(...string) ([]byte, error), reso
 		raw, err := kube(args...)
 		fmt.Fprint(out, string(raw))
 		if err != nil {
+			if suggestMirror && resource.Kind == "Deployment" && resource.Metadata.Name == "openebs-localpv-provisioner" && !errors.Is(ctx.Err(), context.Canceled) {
+				fmt.Fprintln(out, "LocalPV 未就绪，请检查 Pod 事件。若 3.4.0 镜像拉取失败，已有 Deployment 请更新其镜像；首次安装可用：")
+				fmt.Fprintln(out, "opskit openebs install --provisioner-image swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/openebs/provisioner-localpv:3.4.0")
+			}
 			return err
 		}
 	}
 	return nil
+}
+
+func replaceOpenEBSProvisioner(raw []byte, image string) ([]byte, error) {
+	pattern := regexp.MustCompile(`(?m)^([ \t]*image:[ \t]*["']?)(?:docker\.io/)?openebs/provisioner-localpv:3\.4\.0(["']?[ \t]*(?:#.*)?\r?)$`)
+	if len(pattern.FindAllIndex(raw, 2)) != 1 {
+		return nil, errors.New("3.x 清单应包含唯一的 openebs/provisioner-localpv:3.4.0 镜像")
+	}
+	return pattern.ReplaceAll(raw, []byte("${1}"+image+"${2}")), nil
 }

@@ -1,5 +1,7 @@
 # OpenEBS Operator 与独立 LocalPV Hostpath 安装
 
+源码版（待发布）首次安装 3.x 时可执行 `opskit openebs install --provisioner-image swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/openebs/provisioner-localpv:3.4.0`。校验下载清单后仅在内存替换 LocalPV 镜像，保留 3.4.0 标签；与 `--manifest`、`--hostpath-only` 互斥。卸载沿用默认清单。默认 3.x 安装等待 LocalPV Deployment 失败时会提示换源命令；已有 Deployment 请直接更新其镜像。
+
 v0.1.15 提供 `opskit openebs install`。使用 kubectl 应用官方 3.x `openebs-operator.yaml`，不需要 Helm 或 OLM。
 
 ## 独立 Hostpath（待发布）

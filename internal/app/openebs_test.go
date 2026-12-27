@@ -140,11 +140,11 @@ func TestOpenEBSDefaultAndWait(t *testing.T) {
 			t.Fatal("wait does not use total deadline", joined)
 		}
 		return nil, nil
-	}, resources, io.Discard); err != nil || waits != 5 {
+	}, resources, io.Discard, false); err != nil || waits != 5 {
 		t.Fatal(err, waits)
 	}
 	cancel()
-	if err := waitOpenEBS(ctx, func(...string) ([]byte, error) { t.Fatal("called after cancellation"); return nil, nil }, resources, io.Discard); !errors.Is(err, context.Canceled) {
+	if err := waitOpenEBS(ctx, func(...string) ([]byte, error) { t.Fatal("called after cancellation"); return nil, nil }, resources, io.Discard, false); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }
@@ -346,5 +346,39 @@ func TestOpenEBSStandaloneHostpath(t *testing.T) {
 	events, err := os.ReadFile(filepath.Join(dir, "events"))
 	if err != nil || strings.Contains(string(events), "rollout status daemonset") || strings.Contains(string(events), "condition=Established") || !strings.Contains(string(events), "rollout status deployment/openebs-localpv-provisioner") {
 		t.Fatal(err, string(events))
+	}
+}
+
+func TestOpenEBSProvisionerImage(t *testing.T) {
+	const target = "registry.example.com/cache/openebs/provisioner-localpv:3.4.0"
+	raw := []byte("image: openebs/provisioner-localpv:3.4.0\n# keep\nother: openebs/node-disk-manager:2.1.0\n")
+	got, err := replaceOpenEBSProvisioner(raw, target)
+	if err != nil || string(got) != "image: "+target+"\n# keep\nother: openebs/node-disk-manager:2.1.0\n" {
+		t.Fatalf("%s: %v", got, err)
+	}
+	if _, err := replaceOpenEBSProvisioner(got, target); err == nil {
+		t.Fatal("missing upstream image accepted")
+	}
+}
+
+func TestOpenEBSMirrorHint(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	resources, err := validateOpenEBSManifest([]byte(openEBSTestManifest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, enabled := range []bool{true, false} {
+		var out strings.Builder
+		failure := errors.New("rollout failed")
+		err := waitOpenEBS(ctx, func(args ...string) ([]byte, error) {
+			if strings.Contains(strings.Join(args, " "), "deployment/openebs-localpv-provisioner") {
+				return nil, failure
+			}
+			return nil, nil
+		}, resources, &out, enabled)
+		if !errors.Is(err, failure) || strings.Contains(out.String(), "--provisioner-image") != enabled {
+			t.Fatalf("%v %s", err, out.String())
+		}
 	}
 }
