@@ -96,7 +96,7 @@ func newRootCommand(ctx context.Context, out, diag io.Writer, version string) (*
 	root.AddCommand(update)
 	groups := map[string]*cobra.Command{}
 	for _, item := range []struct{ name, short string }{
-		{"openebs", "安装或卸载 OpenEBS 3.x Operator"},
+		{"openebs", "安装或卸载 OpenEBS 存储"},
 		{"argocd", "安装 Argo CD"},
 		{"backup", "校验本地备份及按保留策略清理"},
 		{"bundle", "组件、镜像及系统包离线归档"},
@@ -157,7 +157,7 @@ func newRootCommand(ctx context.Context, out, diag io.Writer, version string) (*
 		{"k8s", "通过 SSH 只读检查部署目标", func() (*cobra.Command, error) { return newK8sCheckCommand(ctx, out) }},
 		{"k8s", "只读查看节点 Ready 与系统 Pod", func() (*cobra.Command, error) { return newK8sStatusCommand(ctx, out) }},
 		{"calico", "在 kubeadm 集群独立安装 Calico", func() (*cobra.Command, error) { return newCalicoInstallCommand(ctx, out, diag) }},
-		{"openebs", "通过固定 Operator 清单安装 NDM 和 Local PV", func() (*cobra.Command, error) { return newOpenEBSCommand(ctx, "install", out, diag) }},
+		{"openebs", "安装旧版 Operator 或独立 LocalPV Hostpath", func() (*cobra.Command, error) { return newOpenEBSCommand(ctx, "install", out, diag) }},
 		{"openebs", "检查存储依赖并卸载 Operator 组件", func() (*cobra.Command, error) { return newOpenEBSCommand(ctx, "uninstall", out, diag) }},
 		{"argocd", "在现有 Kubernetes 集群安装 Argo CD", func() (*cobra.Command, error) { return newArgoCDInstallCommand(ctx, out) }},
 		{"kubectl", "安装指定版本 kubectl", func() (*cobra.Command, error) { return newKubectlInstallCommand(ctx, out, diag) }},

@@ -55,7 +55,7 @@ opskit 将工具安装、Kubernetes 部署、镜像源设置、健康检查和�
 | 高可用中间件 | MySQL 三节点 InnoDB Cluster + Router、Redis 三主三从、MinIO 四节点 + HAProxy；Docker 容器验证或 SSH 多主机编排，MySQL 显式完整停机恢复 |
 | KubeBlocks 中间件 | 固定版 Operator 与 MySQL/Redis/MinIO 定义；持久化 Cluster 渲染、创建和状态检查，默认强制节点分散与保护删除 |
 | 离线归档 | bundle 导出／导入／校验已下载组件，可附带用户准备的镜像归档和系统包；逐文件 SHA-256、缺失与损坏检查 |
-| OpenEBS 存储 | 通过固定官方 3.x Operator YAML 安装 NDM 和 Local PV，支持带存储依赖检查的卸载，可显式设置默认 StorageClass |
+| OpenEBS 存储 | 支持旧版 3.x Operator 与独立 LocalPV 4.x Hostpath，支持带存储依赖检查的卸载，可显式设置默认 StorageClass |
 | 组件版本配套 | 按 Kubernetes 次版本选择固定运行时组合，支持显式覆盖与兼容校验 |
 | 工具安装 | Go SDK、kubectl、kind，指定版本、下载校验与命令入口配置 |
 | 容器运行时 | Docker 脚本／二进制、containerd + runc + CNI plugins、cri-dockerd |
@@ -200,7 +200,7 @@ Linux 同架构管理机可分发当前 opskit；macOS／Windows 或异构管理
 
 `opskit kubeadm install|prepare|init|join` 为本地维护入口，具体操作与参数见[部署指南](docs/configuration.md#k8s-ssh-集群部署)。K8s v1.24.7 + containerd v1.7.28 + Calico v3.26.5 已通过 Ubuntu 单节点自动部署、续跑、DNS、Service 和同节点网络策略测试，详见[验收记录](docs/k8s-validation-2026-10-24.md)；两节点同组合结果见[补充验收记录](docs/validation-2026-10-28.md)；其他版本组合与生产恢复仍需验收。
 
-### OpenEBS Operator 存储安装（v0.1.15）
+### OpenEBS 存储安装
 
 用于为 KubeSphere v3.4.1 准备存储时，首次安装 OpenEBS 加 `--set-default`，再执行 `opskit kubesphere install --version v3.4.1 --storage-class openebs-hostpath`。完整预检与已安装 OpenEBS 的处理步骤见[衔接指南](docs/openebs.md#为-kubesphere-3x-准备存储)。
 
@@ -210,7 +210,9 @@ opskit openebs install --kubeconfig /etc/kubernetes/admin.conf
 opskit openebs uninstall --kubeconfig /etc/kubernetes/admin.conf --dry-run
 ```
 
-仅用于首次安装。固定官方 3.x Operator 清单，安装 NDM 和 Local PV Hostpath／Device；默认不修改默认存储类，首次安装可加 `--set-default` 显式设置 `openebs-hostpath`，有其他默认类时拒绝。不部署 cStor／Jiva／Mayastor，不自动使用裸盘。通过 `install.openebs.operator_url` 与 `sha256` 配置下载，复用统一下载缓存；支持 `--manifest` 本地清单。默认等待 CRD 与工作负载就绪。Local PV 是节点本地存储，不提供跨节点副本。此入口不使用 Helm，也不代表 OpenEBS 4.x 的 Helm 安装方式。步骤与验证方法见[OpenEBS 指南](docs/openebs.md)。
+新增独立 Hostpath 路径（待发布）：`opskit openebs install --hostpath-only --set-default`，使用内嵌 LocalPV 4.3.0 + linux-utils 4.2.0，仅部署 Hostpath，不需要 Helm、NDM 或下载外部 YAML。使用同一参数卸载；旧版安装仍使用原命令。自定义镜像可下载[清单](internal/app/openebs-hostpath.yaml)，修改镜像后通过 `--manifest` 安装。新版镜像拉取与 Kubernetes 1.24 实际 PVC 验证尚待完成。
+
+仅用于首次安装。默认仍使用固定官方 3.x Operator 清单，安装 NDM 和 Local PV Hostpath／Device；默认不修改默认存储类，首次安装可加 `--set-default` 显式设置 `openebs-hostpath`，有其他默认类时拒绝。不部署 cStor／Jiva／Mayastor，不自动使用裸盘。通过 `install.openebs.operator_url` 与 `sha256` 配置下载，复用统一下载缓存；支持 `--manifest` 本地清单。默认等待 CRD 与工作负载就绪。Local PV 是节点本地存储，不提供跨节点副本。此入口不使用 Helm，也独立 Hostpath 路径也不安装 OpenEBS 4.x 完整 Helm 套件。步骤与验证方法见[OpenEBS 指南](docs/openebs.md)。
 
 `opskit openebs uninstall` 使用安装时的 Operator 清单。检查全局 PVC、PV 和 BlockDeviceClaim，通过后移除该清单的已应用组件，保留命名空间和节点数据目录。确认预览后去掉 `--dry-run` 执行。详见[卸载与存储检查](docs/openebs.md#卸载)。
 
@@ -470,7 +472,7 @@ v0.1.15 的组件独立下载、SSH 预检、状态查询、Calico 独立安装�
 
 待发布变更新增 `opskit helm install` 与 `opskit argocd install`：Helm 校验官方二进制 SHA-256 后移入 PATH 命令目录，Argo CD 固定 v2.14.21 非 HA 清单并等待 CRD 与工作负载就绪。新增 `opskit cilium install/enable`，默认开启 Ingress 控制器（`shared` + `NodePort`），并可通过 `enable gateway` 安装 Gateway API CRD 后开启控制器。
 
-待发布变更新增 OpenEBS 3.x Operator 卸载命令，支持只读预览和存储依赖检查。KubeBlocks 部署支持默认 StorageClass 和自动创建业务 namespace，安装兼容 Helm 4。KubeBlocks 安装文件默认通过 Nexus 下载。
+待发布变更新增独立 LocalPV Hostpath 4.3.0 安装／卸载路径（`--hostpath-only`）；保留 OpenEBS 3.x Operator 卸载命令，支持只读预览和存储依赖检查。KubeBlocks 部署支持默认 StorageClass 和自动创建业务 namespace，安装兼容 Helm 4。KubeBlocks 安装文件默认通过 Nexus 下载。
 
 待发布变更修复了 MySQL、etcd 远端清单上传失败后本地备份仍可能被清理的问题。Kind Ingress HTTP／HTTPS 验证可单独运行或在创建时开启。独立安装 containerd 时，可按指定的上游发布标签解析 runc 和 CNI plugins 版本。
 

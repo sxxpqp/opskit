@@ -320,7 +320,7 @@ install:
 
 ## kubectl 安装（v0.1.15）
 
-OpenEBS 的 Operator 安装入口为 `opskit openebs install`。下载地址与摘要读取 `install.openebs.operator_url`／`sha256`，统一缓存读取 `install.download_dir`；`openebs.manifest` 可指定本地文件，`openebs.set_default` 控制是否显式设置默认存储类。参数、优先级和安装边界见[OpenEBS 指南](openebs.md)。
+OpenEBS 的 Operator 安装入口为 `opskit openebs install`。下载地址与摘要读取 `install.openebs.operator_url`／`sha256`，统一缓存读取 `install.download_dir`；`openebs.hostpath_only: true`（或 `--hostpath-only`）选择内嵌 LocalPV 4.3.0 + linux-utils 4.2.0，不使用外部下载地址；`openebs.manifest` 可指定本地旧版 Operator 或独立 Hostpath 文件，与 hostpath_only 互斥，`openebs.set_default` 控制是否显式设置默认存储类。参数、优先级和安装边界见[OpenEBS 指南](openebs.md)。
 
 `install.openebs.fallback_urls` 为备用完整地址列表，默认保留 Nexus。主源下载失败或 60 秒超时后顺序回退，重复地址去重，`[]` 关闭备用；所有尝试共享总超时及同一 SHA-256，摘要不匹配不切换。
 
