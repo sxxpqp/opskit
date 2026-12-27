@@ -15,6 +15,7 @@ services:
     entrypoint: ["/bin/bash", "/usr/local/bin/opskit-e2e-install"]
     environment:
       OPSKIT_FULL_INSTALL_E2E: "1"
+      OPSKIT_ENDPOINT_RECOVERY_E2E: "${OPSKIT_ENDPOINT_RECOVERY_E2E:-0}"
 
 networks:
   e2e:
