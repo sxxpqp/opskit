@@ -194,7 +194,7 @@ kubectl get nodes -o wide
 
 `network.manifest` 留空时安装固定 Calico v3.26.5，校验官方 SHA-256、按 Pod CIDR 渲染并等待就绪；当前自动路径仅支持 Kubernetes 1.24～1.28。1.29～1.30 或其他网络设置需提供经过验证的本地清单。存储驱动需单独准备，KubeSphere 默认关闭。
 
-仅支持单控制平面、同节点 etcd 和可选工作节点，不提供 HA、升级或集群删除。已初始化或已加入集群的节点禁止隐式修改目标版本／网络。未开始初始化或加入的节点可在实际工具版本及磁盘检查通过后更新部署指纹；旧版早期控制平面初始化因错误 Endpoint 超时，且新地址为 master 本机地址、TLS/API 和未初始化状态检查通过时，重新执行 `k8s create` 可修正 Endpoint 并续跑剩余 kubeadm 阶段，不 reset、不删除 etcd 或镜像。留空 `k8s.controlPlaneEndpoint.address` 自动采用 master 的 internalAddress；恢复路径尚需真实节点验收。`k8s create` 不能代替集群升级或 reset。同版本的独立 kubectl 可复用，其他半安装或不受管理的集群状态会停止部署。
+仅支持单控制平面、同节点 etcd 和可选工作节点，不提供 HA、升级或集群删除。已初始化或已加入集群的节点禁止隐式修改目标版本／网络。未开始初始化或加入的节点可在实际工具版本及磁盘检查通过后更新部署指纹；旧版早期控制平面初始化因错误 Endpoint 超时，且新地址为 master 本机地址、TLS/API 和未初始化状态检查通过时，重新执行 `k8s create` 可修正 Endpoint 并续跑剩余 kubeadm 阶段，不 reset、不删除 etcd 或镜像。留空 `k8s.controlPlaneEndpoint.address` 自动采用 master 的 internalAddress；已尝试 init 但未记录 CA、且经检查所有控制平面文件、etcd 数据、kubelet 数据和 CRI 容器/沙箱均已清理的 master 可自动恢复为未初始化状态；空 manifests 目录不会阻止重新初始化。不清理任何已有数据。恢复路径尚需真实节点验收。`k8s create` 不能代替集群升级或 reset。同版本的独立 kubectl 可复用，其他半安装或不受管理的集群状态会停止部署。
 
 Linux 同架构管理机可分发当前 opskit；macOS／Windows 或异构管理需提供相同代码构建的 `k8s.deploy.nodeBinaries`。管理机保存阶段日志和 kubeconfig，不覆盖用户默认 kubeconfig。系统包安装依赖节点网络及软件源，已有组件不主动升级。
 

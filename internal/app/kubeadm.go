@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -281,10 +282,37 @@ func kubeadmHost() error {
 	return nil
 }
 func kubeadmFreshNode() error {
-	for _, path := range []string{"/etc/kubernetes/kubelet.conf", "/etc/kubernetes/admin.conf", "/etc/kubernetes/manifests", "/var/lib/etcd/member"} {
-		if err := ensureRuntimeAbsent(path); err != nil {
+	return kubeadmFreshNodeAt("/")
+}
+
+func kubeadmFreshNodeAt(root string) error {
+	for _, name := range []string{"etc/kubernetes/kubelet.conf", "etc/kubernetes/admin.conf", "var/lib/etcd/member"} {
+		if err := ensureRuntimeAbsent(filepath.Join(root, name)); err != nil {
 			return fmt.Errorf("节点已有集群数据，不初始化、不加入、不自动 reset: %w", err)
 		}
+	}
+	// kubeadm reset may leave an empty manifests directory. It does not
+	// contain a static Pod and is safe for kubeadm to reuse.
+	return ensureAbsentOrEmptyDir(filepath.Join(root, "etc/kubernetes/manifests"))
+}
+
+func ensureAbsentOrEmptyDir(path string) error {
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("路径不是实际目录，不自动覆盖: %s", path)
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return err
+	}
+	if len(entries) != 0 {
+		return fmt.Errorf("目录仍包含数据，不自动覆盖: %s", path)
 	}
 	return nil
 }
