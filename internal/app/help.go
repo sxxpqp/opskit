@@ -37,11 +37,11 @@ deploy 默认执行，--dry-run 不读取秘密或连接节点；render 只生�
 recover 仅用于 MySQL 完整停机，检查所有成员/GTID，不使用 force。
 示例: opskit middleware deploy --engine redis --dry-run`,
 	"openebs": `用法: opskit openebs <install|uninstall> [参数]
-通过官方 3.x Operator YAML 安装 NDM 和 Local PV，固定 openebs namespace。
+通过官方 3.x Operator YAML 安装 NDM 和 Local PV；--hostpath-only 使用内嵌独立 LocalPV 4.3.0，固定 openebs namespace。
 为 KubeSphere v3.4.1 准备存储时，首次安装加 --set-default，之后执行 kubesphere install。
 清单下载地址与摘要读取 install.openebs；共享 install.download_dir 的下载缓存。
 下载失败或单源 60 秒超时后，按 install.openebs.fallback_urls 回退 Nexus 等备用源；摘要不匹配不回退。
---manifest 使用本地清单；--operator-url / OPENEBS_OPERATOR_URL 覆盖下载地址。
+--manifest 使用本地清单，与 --hostpath-only 互斥；--operator-url / OPENEBS_OPERATOR_URL 覆盖下载地址。
 默认等待 CRD 和工作负载就绪，--wait=false 仅提交；--dry-run 不下载或连接集群。
 拒绝覆盖已有同名资源；--set-default 显式设置 openebs-hostpath，存在其他默认类时拒绝。
 不安装复制存储引擎，不格式化或分配裸盘；Local PV 不提供跨节点副本。
