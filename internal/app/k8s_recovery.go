@@ -231,3 +231,7 @@ func resumeClusterInit(ctx context.Context, c fileConfig, plan clusterNodePlan, 
 	}
 	return commandRun(ctx, nil, out, diag, "kubectl", "--kubeconfig", "/etc/kubernetes/admin.conf", "apply", "-f", filepath.Join(root, "network.yaml"))
 }
+
+func reconcileClearedMasterState(state *clusterNodeState, root string, verifyCRI func() error) (bool, error) {
+	return false, nil
+}

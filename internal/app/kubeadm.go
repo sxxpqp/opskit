@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -281,8 +282,12 @@ func kubeadmHost() error {
 	return nil
 }
 func kubeadmFreshNode() error {
+	return kubeadmFreshNodeAt("/")
+}
+
+func kubeadmFreshNodeAt(root string) error {
 	for _, path := range []string{"/etc/kubernetes/kubelet.conf", "/etc/kubernetes/admin.conf", "/etc/kubernetes/manifests", "/var/lib/etcd/member"} {
-		if err := ensureRuntimeAbsent(path); err != nil {
+		if err := ensureRuntimeAbsent(filepath.Join(root, path)); err != nil {
 			return fmt.Errorf("节点已有集群数据，不初始化、不加入、不自动 reset: %w", err)
 		}
 	}
