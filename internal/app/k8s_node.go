@@ -101,8 +101,8 @@ func newK8sNodeCommand(parent context.Context, out, diag io.Writer) (*cobra.Comm
 		}
 		state.Address = plan.Address
 		fingerprint := clusterFingerprint(c.K8s)
-		if state.Fingerprint != "" && state.Fingerprint != fingerprint {
-			return 1, errors.New("节点目标版本/网络与已有部署不一致，不隐式升级或更改集群")
+		if _, err = planClusterFingerprintRecovery(state, c.K8s, plan, ""); err != nil {
+			return 1, err
 		}
 		state.Fingerprint = fingerprint
 		save := func() error {
@@ -775,4 +775,11 @@ func singleNodeTaintPatch(raw []byte) ([]byte, error) {
 		return nil, errors.New("节点缺少 resourceVersion，拒绝覆盖并发 taint 更新")
 	}
 	return json.Marshal(map[string]any{"metadata": map[string]string{"resourceVersion": node.Metadata.Version}, "spec": map[string]any{"taints": kept}})
+}
+
+func planClusterFingerprintRecovery(state clusterNodeState, c clusterSettings, plan clusterNodePlan, oldEndpoint string) (bool, error) {
+	if state.Fingerprint != "" && state.Fingerprint != clusterFingerprint(c) {
+		return false, errors.New("节点目标版本/网络与已有部署不一致，不隐式升级或更改集群")
+	}
+	return false, nil
 }
