@@ -761,11 +761,14 @@ func TestProjectTemplateDefaultsAreUsable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.Mirrors.Docker) != 1 || c.Mirrors.Docker[0] != "https://hub.sxxpqp.top" || len(c.Mirrors.Containerd) != 6 || len(c.Mirrors.DockerInsecure) != 0 {
+	if len(c.Mirrors.Docker) != 2 || c.Mirrors.Docker[0] != "https://mirror.sxxpqp.top" || c.Mirrors.Docker[1] != "https://hub.sxxpqp.top" || len(c.Mirrors.Containerd) != 6 || len(c.Mirrors.DockerInsecure) != 0 {
 		t.Fatal("project runtime defaults missing")
 	}
+	if hub := c.Mirrors.Containerd["docker.io"]; hub.Endpoint != "https://mirror.sxxpqp.top" || hub.SkipVerify || hub.OverridePath {
+		t.Fatalf("wrong Docker Hub proxy settings: %+v", hub)
+	}
 	for registry, path := range map[string]string{
-		"docker.io": "dockerhub", "registry.k8s.io": "k8s", "k8s.gcr.io": "k8s", "quay.io": "quay", "ghcr.io": "ghcr",
+		"registry.k8s.io": "k8s", "k8s.gcr.io": "k8s", "quay.io": "quay", "ghcr.io": "ghcr",
 	} {
 		mirror := c.Mirrors.Containerd[registry]
 		if mirror.Endpoint != "https://hub.sxxpqp.top/v2/"+path || mirror.SkipVerify || !mirror.OverridePath {

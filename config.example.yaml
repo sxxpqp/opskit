@@ -233,14 +233,15 @@ kind:
 # 默认备份并写入，--dry-run 仅预览；标准 Docker 配置写入后自动重启服务。
 mirrors:
   docker:
+    - https://mirror.sxxpqp.top
     - https://hub.sxxpqp.top
   docker_insecure_registries: []
   containerd:
     docker.io:
       server: https://registry-1.docker.io
-      endpoint: https://hub.sxxpqp.top/v2/dockerhub
+      endpoint: https://mirror.sxxpqp.top
       skip_verify: false
-      override_path: true
+      override_path: false
     registry.k8s.io:
       server: https://registry.k8s.io
       endpoint: https://hub.sxxpqp.top/v2/k8s

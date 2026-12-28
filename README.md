@@ -356,7 +356,7 @@ opskit mirror maven
 
 镜像源统一读取顶层 `mirrors`。containerd 保留各 registry 的 endpoint、路径和 TLS 设置；Docker 使用 `mirrors.docker`／`docker_insecure_registries`。`k8s.registry.imageRepository` 仅指定 kubeadm 系统镜像仓库，不替代运行时代理配置。
 
-默认 Docker Hub 代理为 `https://hub.sxxpqp.top`；containerd 的 Docker Hub／GHCR／Quay／registry.k8s.io 分别使用该域名下的 `/v2/dockerhub`、`/v2/ghcr`、`/v2/quay`、`/v2/k8s`，开启证书校验。用户已在 kind worker 完成四个源的拉取验证；旧 `k8s.gcr.io` 映射保留，未单独验收。模板更新不会覆盖已有 `config/config.yaml`，现有用户需按模板更新 `mirrors` 后执行 mirror。
+Docker 拉取 Docker Hub 镜像时首选 `https://mirror.sxxpqp.top`，备用 `https://hub.sxxpqp.top`。containerd 的 `docker.io` 使用 `https://mirror.sxxpqp.top`，设置 `override_path: false` 以使用标准 `/v2/` 路径。其他仓库代理保持不变。已有配置请按模板更新 `mirrors` 后执行对应的 mirror 命令。
 
 mirror 默认备份后写入。标准 Linux Docker 配置写入后自动重启并检查服务；宿主机 containerd 单独执行 mirror 后需安排重启，`k8s create` 会自动重启选定运行时。kind 节点逐台重启并检查 CRI。Go／npm／pip／Maven 配置不会改写当前终端的环境变量。
 
